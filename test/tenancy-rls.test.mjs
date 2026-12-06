@@ -72,14 +72,15 @@ test('RLS: no context sees nothing and writes nothing (fails closed)', { skip: !
 });
 
 test('RLS: the context lives only inside its transaction; the next operation on the same connection sees nothing', { skip: !PGlite && 'install devDependencies (@electric-sql/pglite)' }, async () => {
-  const { q, app } = await setup();
+  const { q, tx, app } = await setup();
   assert.ok(await app.bind({ scope: 'tenant', email: A }).get('as_data:' + A));
   const left = (await q(`select current_setting('app.scope', true) as s, current_setting('app.tenant_id', true) as t`))[0];
   assert.ok(!left.s && !left.t, 'no scope or tenant left on the connection: ' + JSON.stringify(left));
   assert.equal((await q('select count(*)::int as n from agentsphere_kv'))[0].n, 0);
-  // a failed operation does not leave its context behind either
-  await app.bind({ scope: 'system' }).get('as_users');
-  await assert.rejects(app.bind({ scope: 'tenant', email: A }).listPrefix(null).then(() => q('select 1/0')));
+  // an operation that FAILS inside its transaction (after the context was set) does not leave the context behind either
+  await assert.rejects(tx(`select set_config('app.scope', 'system', true)`, 'select 1/0'), /division by zero/);
+  const after = (await q(`select current_setting('app.scope', true) as s`))[0];
+  assert.ok(!after.s, 'rolled back with its transaction');
   assert.equal((await q('select count(*)::int as n from agentsphere_kv'))[0].n, 0);
 });
 

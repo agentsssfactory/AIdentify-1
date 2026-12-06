@@ -6,12 +6,15 @@
 //      password to the one in DATABASE_URL. Nothing in .env is changed and no password is printed.
 //   3. runs the normal table setup (npm run db:setup)
 // Options:  --admin-user postgres   --admin-password <pw>  (or env PGADMIN_PASSWORD; otherwise it asks)
+//           --app-role   (TEN-1) also create the app's own login aaas_app with the admin login, for when the owner login
+//                        may not create logins; the setup then grants it and points DATABASE_URL at it.
 import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { connect, dbLoginProblem } from '../lib/db.js';
+import crypto from 'node:crypto';
+import { connect, dbLoginProblem, appRoleSql, APP_ROLE } from '../lib/db.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ENV_FILE = process.env.AIDENTIFY_ENV_FILE || path.join(ROOT, '.env');
@@ -59,8 +62,9 @@ async function main() {
   const user = decodeURIComponent(u.username), pass = decodeURIComponent(u.password), dbName = decodeURIComponent(u.pathname.replace(/^\//, '')) || user;
   console.log('Checking ' + mask(url) + ' …');
   const first = await tryLogin(url);
-  if (!first) { console.log('✓ The app can log in to PostgreSQL. Running table setup…'); return setup(); }
-  console.log('✗ ' + first);
+  const appRole = args.includes('--app-role');
+  if (!first && !appRole) { console.log('✓ The app can log in to PostgreSQL. Running table setup…'); return setup(); }
+  if (first) console.log('✗ ' + first);
   if (/not running|wrong place/.test(first)) {
     console.error('\nStart PostgreSQL first:\n  Windows: press Win+R, type services.msc, find "postgresql-x64-…", click Start.\n  Mac:     brew services start postgresql@16\n  Linux:   sudo service postgresql start\nThen run npm run db:fix again.');
     process.exit(2);
@@ -81,6 +85,14 @@ async function main() {
     console.error('Run npm run db:fix again with the admin password you set when installing PostgreSQL.');
     process.exit(3);
   }
+  let appEnv = {};
+  if (appRole) { // TEN-1: the app login, created by the admin; its password goes to the setup, which writes it into .env
+    const pw = crypto.randomBytes(24).toString('base64url');
+    for (const text of appRoleSql(opt('app-user') || APP_ROLE, pw)) await c.q(text);
+    console.log('✓ App login "' + (opt('app-user') || APP_ROLE) + '" created (no superuser, no BYPASSRLS).');
+    appEnv = { AAAS_APP_PASSWORD: pw };
+    if (!first) { await c.close(); return setup(appEnv); }
+  }
   const role = await c.q('select 1 from pg_roles where rolname = $1', [user]);
   if (role.length) { await c.q(`alter role ${qIdent(user)} with login password ${qLit(pass)}`); console.log(`✓ Login "${user}" now uses the password from .env.`); }
   else { await c.q(`create role ${qIdent(user)} with login password ${qLit(pass)}`); console.log(`✓ Login "${user}" created with the password from .env.`); }
@@ -93,10 +105,10 @@ async function main() {
   const again = await tryLogin(url);
   if (again) { console.error('✗ Still cannot log in: ' + again); process.exit(4); }
   console.log('✓ The app can log in to PostgreSQL now. Running table setup…');
-  return setup();
+  return setup(appEnv);
 }
-function setup() {
-  const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'db-setup.mjs')], { stdio: 'inherit', env: process.env });
+function setup(extra = {}) {
+  const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'db-setup.mjs')], { stdio: 'inherit', env: { ...process.env, ...extra } });
   if (r.status === 0) console.log('\nDone. Restart the app: close the npm start window (Ctrl+C) and run npm start again.');
   process.exit(r.status || 0);
 }

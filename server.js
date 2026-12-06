@@ -217,7 +217,11 @@ server.listen(PORT, HOST, async () => {
     else { await st.init(); console.log(`Database: ${st.kind === 'neon' ? 'Neon Postgres' : 'Postgres'} (DATABASE_URL, schema ${st.schema}, driver ${st.driver})`); }
     if (st.kind === 'file') { try { await fs.mkdir(DATA_DIR, { recursive: true }); await fs.writeFile(path.join(DATA_DIR, '.write-test'), 'ok'); await fs.rm(path.join(DATA_DIR, '.write-test'), { force: true }); }
       catch (e) { console.error('\n*** Cannot write to ' + DATA_DIR + ' (' + e.code + '). Sign-in will fail.\n*** Move the folder somewhere you own (e.g. Desktop or Documents, not inside the zip / OneDrive / Program Files) and run npm start again.\n'); } } }
-  catch (e) { console.error('Database error:', e.message); }
+  catch (e) {
+    console.error('Database error:', e.message);
+    // TEN-1: an unsafe database login (superuser, BYPASSRLS, table owner, RLS off) never serves requests: fail closed
+    if (e && e.code === 'db_unsafe') { console.error('Stopping: the app will not run with tenant isolation switched off.'); process.exit(1); }
+  }
   { const on = [['ANTHROPIC_API_KEY', 'Anthropic'], ['OPENROUTER_API_KEY', 'OpenRouter'], ['OPENAI_API_KEY', 'OpenAI'], ['XAI_API_KEY', 'xAI'], ['GOOGLE_AI_API_KEY', 'Google'], ['OLLAMA_BASE_URL', 'Ollama/local']].filter(([k]) => process.env[k]).map(([, n]) => n);
     console.log(on.length ? 'AI agents: ON (' + on.join(' + ') + ')' : 'AI agents: OFF (add OPENROUTER_API_KEY or ANTHROPIC_API_KEY to .env)'); }
   // Settings saved in the app (lib/settings.js) override .env; apply them before anything else starts.

@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { startServer } from './helpers.mjs';
-import { connect, sqlStore, driverFor } from '../lib/db.js';
+import { connect, sqlStore, driverFor, appRoleSql, applyGrants, rlsProblems } from '../lib/db.js';
 import { hashRows } from '../scripts/db-migrate.mjs';
 import { envLine } from '../lib/text.js';
 
@@ -49,6 +49,7 @@ test('file store: concurrent sign-ups are all kept', async () => {
 test('postgres store', { skip: URL_ ? false : 'no test database (set DATABASE_URL_TEST or NEON_ENV_FILE)' }, async (t) => {
   const c = await connect(URL_);
   const st = sqlStore(c.q, { schema, driver: c.driver });
+  const roles = [];
   try {
     await t.test('schema, migrations are idempotent', async () => {
       await st.init(); const st2 = sqlStore(c.q, { schema, driver: c.driver }); await st2.init();
@@ -60,21 +61,32 @@ test('postgres store', { skip: URL_ ? false : 'no test database (set DATABASE_UR
       assert.ok(ix.some((r) => r.indexname === 'agentsphere_kv_k_prefix'));
     });
     await t.test('get / put / listPrefix (LIKE characters escaped)', async () => {
-      await st.put('as_a:x', '1', 1); await st.put('as_b:x', '2', 2); await st.put('as_a:x', '3', 3);
-      assert.equal((await st.get('as_a:x')).v, '3');
-      assert.equal((await st.listPrefix('as_')).length, 2);
+      // TEN-1: every key has a known owner (here: system rows); this login is the owner/superuser, so no scope is needed
+      await st.put('as_sys_a:x', '1', 1); await st.put('as_sys_b:x', '2', 2); await st.put('as_sys_a:x', '3', 3);
+      assert.equal((await st.get('as_sys_a:x')).v, '3');
+      assert.equal((await st.listPrefix('as_sys_')).length, 2);
       assert.equal((await st.listPrefix('as%')).length, 0);
     });
     await t.test('update() loses no concurrent changes', async () => {
-      await Promise.all(Array.from({ length: 8 }, () => st.update('counter', (cur) => String((Number(cur) || 0) + 1))));
-      assert.equal((await st.get('counter')).v, '8');
+      await Promise.all(Array.from({ length: 8 }, () => st.update('as_sys_counter', (cur) => String((Number(cur) || 0) + 1))));
+      assert.equal((await st.get('as_sys_counter')).v, '8');
     });
     await t.test('lock() is exclusive and released', async () => {
       const rel = await st.lock('ws'); await assert.rejects(st.lock('ws', { waitMs: 200 }), /Busy/); await rel();
       const rel2 = await st.lock('ws', { waitMs: 2000 }); await rel2();
     });
-    await t.test('server on Postgres: concurrent sign-ups and login', async () => {
-      const srv = await startServer({ DATABASE_URL: URL_, DATABASE_SCHEMA: schema, HOSTED: '1' });
+    await t.test('server on Postgres: refuses an unsafe login, runs on the app login (TEN-1)', async () => {
+      // the test login is the owner (or a superuser): the guard must refuse it
+      assert.ok((await rlsProblems(c.q, schema)).length, 'the owner/superuser login is reported as unsafe');
+      // a uniquely named app login for this run (roles are cluster-wide), dropped at the end
+      const role = 'aaas_app_t' + crypto.randomBytes(4).toString('hex'), pw = crypto.randomBytes(18).toString('base64url');
+      for (const text of appRoleSql(role, pw)) await c.q(text);
+      await applyGrants(c.q, role, schema);
+      const u = new URL(URL_); u.username = role; u.password = pw;
+      const a = await connect(u.toString());
+      try { assert.deepEqual(await rlsProblems(a.q, schema), [], 'the app login is under Row-Level Security'); } finally { await a.close(); }
+      roles.push(role);
+      const srv = await startServer({ DATABASE_URL: u.toString(), DATABASE_ADMIN_URL: URL_, DATABASE_SCHEMA: schema, HOSTED: '1' });
       try {
         const rs = await signupMany(srv, 6, 'p');
         assert.ok(rs.every((r) => r.status === 200), JSON.stringify(rs.map((r) => r.status)));
@@ -86,5 +98,9 @@ test('postgres store', { skip: URL_ ? false : 'no test database (set DATABASE_UR
     await t.test('hash helper is order-independent', () => {
       assert.equal(hashRows([{ k: 'b', v: '1', at: 1 }, { k: 'a', v: '2', at: 2 }]), hashRows([{ k: 'a', v: '2', at: 2 }, { k: 'b', v: '1', at: 1 }]));
     });
-  } finally { await st.dropSchema().catch(() => {}); await c.close(); }
+  } finally {
+    await st.dropSchema().catch(() => {});
+    for (const r of roles) { await c.q(`drop owned by "${r}"`).catch(() => {}); await c.q(`drop role if exists "${r}"`).catch(() => {}); }
+    await c.close();
+  }
 });

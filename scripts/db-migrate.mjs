@@ -14,7 +14,8 @@ import fss from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { connect, sqlStore } from '../lib/db.js';
+import { openSystem, assertSystemRead } from '../lib/db.js';
+import { ownerOf } from '../lib/tenancy.js';
 import { envLine } from '../lib/text.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -43,12 +44,9 @@ export function hashRows(rows) {
 
 async function openDb() {
   loadEnvFile();
-  const url = (process.env.DATABASE_URL || '').trim();
+  const url = (process.env.DATABASE_ADMIN_URL || process.env.DATABASE_URL || '').trim();
   if (!url) { console.error('DATABASE_URL is not set (environment or .env).'); process.exit(2); }
-  const c = await connect(url);
-  const st = sqlStore(c.q, { driver: c.driver, close: c.close });
-  await st.init();
-  return st;
+  return (await openSystem(url)).st; // TEN-1: the owner login, every operation in system scope
 }
 
 async function fromFile() {
@@ -57,9 +55,13 @@ async function fromFile() {
   const dry = flag('dry-run'), overwrite = flag('overwrite');
   const src = Object.values(JSON.parse(await fs.readFile(file, 'utf8')) || {}).filter((r) => r && typeof r.k === 'string')
     .map((r) => ({ k: r.k, v: typeof r.v === 'string' ? r.v : JSON.stringify(r.v ?? null), at: Number(r.at) || 0 }));
+  // TEN-1: every row needs a known owner; list the unknown key families instead of guessing them as shared
+  const unknown = [...new Set(src.filter((r) => { try { ownerOf(r.k); return false; } catch { return true; } }).map((r) => r.k.replace(/[:@].*$/, '')))];
+  if (unknown.length) { console.error('These key families have no known owner: ' + unknown.join(', ') + '. Add them to lib/tenancy.js (tenant or system), then run again. Nothing was written.'); return 1; }
   const st = await openDb();
   try {
-    const cur = new Map((await st.all()).map((r) => [r.k, r]));
+    const before = await st.all(); await assertSystemRead(st, before.length);
+    const cur = new Map(before.map((r) => [r.k, r]));
     const plan = { insert: [], update: [], same: [], keptNewer: [] };
     for (const r of src) {
       const d = cur.get(r.k);
@@ -89,6 +91,7 @@ async function toFile() {
   const st = await openDb();
   try {
     const rows = await st.all();
+    await assertSystemRead(st, rows.length); // never an export that misses rows Row-Level Security hid
     console.log(`Database (${st.kind}, schema ${st.schema}): ${rows.length} rows.`);
     if (flag('dry-run')) { console.log('Dry run: nothing written.'); return 0; }
     if (fss.existsSync(out)) { console.error(`${out} already exists; choose another --out.`); return 1; }

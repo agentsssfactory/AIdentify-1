@@ -55,16 +55,17 @@ function loadEnv() {
   for (const line of fs.readFileSync(f, 'utf8').split(/\r?\n/)) { const m = envLine(line); if (!m || (process.env[m[0]] ?? '') !== '') continue; let v = m[1]; if (/^(['"]).*\1$/.test(v)) v = v.slice(1, -1); process.env[m[0]] = v; }
 }
 async function storeFor(schema) {
-  const { connect, sqlStore } = await import('../lib/db.js');
-  const url = process.env.DATABASE_URL; if (!url) throw new Error('Set DATABASE_URL.');
-  const c = await connect(url); return sqlStore(c.q, { driver: c.driver, close: c.close, schema });
+  const { openSystem, adminUrl } = await import('../lib/db.js');
+  const url = adminUrl(); if (!url) throw new Error('Set DATABASE_URL (and DATABASE_ADMIN_URL for the owner login).');
+  return (await openSystem(url, { schema })).st; // TEN-1: every row, in system scope
 }
 async function main(argv) {
   const [cmd, ...a] = argv, opt = (n, d) => { const i = a.indexOf('--' + n); return i >= 0 && a[i + 1] ? a[i + 1] : d; }, flag = (n) => a.includes('--' + n);
   loadEnv(); const key = process.env.BACKUP_KEY || '';
   if (cmd === 'backup' || cmd === 'drill') {
     const schema = opt('schema', process.env.DATABASE_SCHEMA || 'public'), st = await storeFor(schema);
-    const rows = await st.all(); await st.close?.();
+    const rows = await st.all();
+    try { await (await import('../lib/db.js')).assertSystemRead(st, rows.length); } finally { await st.close?.(); } // never an empty or partial backup that looks complete
     const { buf, meta } = packBackup(rows, { schema, key });
     const dir = path.resolve(opt('out', path.join(ROOT, 'backups'))); fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     const file = path.join(dir, `aidentify-${schema}-${meta.at.replace(/[:.]/g, '-')}.json.gz${key ? '.enc' : ''}`);
