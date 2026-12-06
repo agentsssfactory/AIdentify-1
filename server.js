@@ -222,7 +222,9 @@ server.listen(PORT, HOST, async () => {
     console.log(on.length ? 'AI agents: ON (' + on.join(' + ') + ')' : 'AI agents: OFF (add OPENROUTER_API_KEY or ANTHROPIC_API_KEY to .env)'); }
   // Settings saved in the app (lib/settings.js) override .env; apply them before anything else starts.
   try {
-    const st = await store(); const { secret } = (await import('./lib/backend.js')).helpers;
+    // TEN-1: Settings and usage are system rows; the public scope reads and writes those and nothing of any account
+    const { secret } = (await import('./lib/backend.js')).helpers; const { systemStore } = await import('./lib/tenancy.js');
+    const st = systemStore(await store(), 'settings').forPublic();
     const S = await import('./lib/settings.js'); await S.initSettings(st, secret);
     const U = await import('./lib/usage.js'); await U.initUsage(st, { onAlert: (t) => import('./lib/slack.js').then((m) => m.notifyOwner(t)).catch(() => {}) });
     S.onSettingsChanged(async (keys) => {

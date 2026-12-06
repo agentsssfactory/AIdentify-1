@@ -30,7 +30,7 @@ async function check(q, label, schema = '') {
   const st = sqlStore(q, { schema });
   // a record saved by an older version, straight into the table (not cleaned)
   await st.init();
-  await q(`insert into ${S}agentsphere_kv (k, v, at) values ('as_clinic:old@x.com', $1, 1) on conflict (k) do update set v = excluded.v`, [broken]);
+  await q(`insert into ${S}agentsphere_kv (k, v, at, tenant_id) values ('as_clinic:old@x.com', $1, 1, ${S}aaas_tenant_id('old@x.com')) on conflict (k) do update set v = excluded.v`, [broken]); // TEN-1: every row names its account
   await st.put('as_users', JSON.stringify({ 'old@x.com': { name: 'Old ' + cut, hash: 'h', joined: Date.now() }, 'new@x.com': { name: 'New', hash: 'h', joined: Date.now() } }), Date.now());
   await st.put('as_clinic:new@x.com', broken, Date.now()); // cleaned on save
   await st.put('as_clinic:junk@x.com', '{not json at all', Date.now());
@@ -45,7 +45,8 @@ async function check(q, label, schema = '') {
   assert.doesNotThrow(() => JSON.parse(stored)); assert.match(stored, /\\ufffd/, label + ': cleaned before saving');
   // the one-time repair (migration 8) fixes rows saved before the update: run it again by hand on the old row
   const migrated = (await q(`select version from ${S}agentsphere_migrations order by version`)).map((r) => Number(r.version));
-  assert.deepEqual(migrated, [1, 2, 3, 4, 5, 6, 7, 8], label);
+  assert.deepEqual(migrated.slice(0, 8), [1, 2, 3, 4, 5, 6, 7, 8], label);
+  assert.ok(migrated.includes(20), label + ': TEN-1 Row-Level Security migrations ran too');
   const st2 = sqlStore(q, { schema }); // a restart re-runs only the views; the old row is still readable
   await st2.init();
   assert.equal((await q(`select count(*)::int as n from ${S}aaas_businesses`))[0].n, 2, label + ': unreadable junk is skipped, not fatal');
