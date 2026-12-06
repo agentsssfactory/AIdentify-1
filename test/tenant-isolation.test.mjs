@@ -144,3 +144,23 @@ test('the owner\'s signed-in browser profile is only for the owner', async () =>
     assert.equal(ownsProfile(''), false);
   } finally { if (save == null) delete process.env.SETTINGS_OWNERS; else process.env.SETTINGS_OWNERS = save; }
 });
+
+test('TEN-1.2: the pricing team sees billing rows only; only an admin reads every workspace', async () => {
+  const STAFF = 'Staff-pass-Strong-9!x';
+  const s = await startServer({ ...MOCK, ADMIN_PASSWORD: STAFF, TEAM_PASSWORD: STAFF });
+  try {
+    const A = (await s.api('/api/auth/signup', { email: 'tp@example.com', name: 'TP', password: PW })).d.token;
+    const data = { rev: 0, agents: [{ id: 1, name: 'Nudge', kind: 'nudge', status: 'active', kb: [{ title: 'Secret', text: 'TP-ONLY-SECRET' }] }] };
+    assert.equal((await req(s, 'PUT', '/api/kv', { k: 'as_data:tp@example.com', v: JSON.stringify(data) }, A)).status, 200);
+    const team = (await s.api('/api/auth/login', { email: 'team@aidentify.local', password: STAFF })).d.token;
+    const admin = (await s.api('/api/auth/login', { email: 'admin@aidentify.local', password: STAFF })).d.token;
+    assert.ok(team && admin, 'staff logins exist');
+    const pricing = await s.api('/api/kv', undefined, team);
+    assert.equal(pricing.status, 200);
+    assert.doesNotMatch(JSON.stringify(pricing.d), /TP-ONLY-SECRET/, 'pricing never sees a customer workspace');
+    assert.ok(!JSON.stringify(pricing.d).includes('"as_data:'), 'no as_data rows for pricing');
+    const all = await s.api('/api/kv', undefined, admin);
+    assert.match(JSON.stringify(all.d), /TP-ONLY-SECRET/, 'the admin still reads every workspace');
+    assert.equal((await s.api('/api/settings/backup', undefined, team)).status, 403, 'no backup for pricing');
+  } finally { await s.stop(); }
+});

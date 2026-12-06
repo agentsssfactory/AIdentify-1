@@ -18,11 +18,11 @@ globalThis.fetch = async (url) => {
   return json(404, { error: { message: 'no route ' + u } });
 };
 
-async function setup() {
+async function setup(who = owner) {
   const st = memStore();
   await initSettings(st, async () => 'settings-secret');
   const users = { 'admin@example.com': { role: 'admin', hash: 'x' }, 'team@example.com': { role: 'team', hash: 'y' }, 'owner@example.com': { hash: 'z' } };
-  const call = (method, pathname, b = {}, q = '') => settingsRoutes({ method, pathname, query: new URLSearchParams(q), b, st, who: owner, HttpError, users,
+  const call = (method, pathname, b = {}, q = '') => settingsRoutes({ method, pathname, query: new URLSearchParams(q), b, st, who, HttpError, users,
     saveUsers: async () => {}, hashPassword: (p) => 'h:' + p, weakPassword: (p) => (p.length < 10 ? 'Too short' : ''), adminEmail: () => 'admin@example.com', teamEmail: () => 'team@example.com' });
   return { st, users, call };
 }
@@ -159,8 +159,15 @@ test('agents, routines and memory', async () => {
   assert.equal((await call('POST', '/api/settings/memory/delete', { aid: 1, all: true })).left, 0);
 });
 
+test('backup and restore are admin only: a SETTINGS_OWNERS customer is refused (TEN-1)', async () => {
+  const { call } = await setup(owner);
+  await assert.rejects(call('GET', '/api/settings/backup'), (e) => e.status === 403 && e.code === 'admin_only');
+  await assert.rejects(call('POST', '/api/settings/restore', { items: [{ k: 'as_data:a', v: '{}' }] }), (e) => e.status === 403 && e.code === 'admin_only');
+  assert.ok(await call('GET', '/api/settings/memory'), 'the other Settings pages still open for the server owner');
+});
+
 test('backup, restore preview, staff passwords and sign out everyone', async () => {
-  const { call, st, users } = await setup();
+  const { call, st, users } = await setup({ email: 'admin@example.com', role: 'admin' });
   st.m.set('as_data:a', '{}'); st.m.set('as_sess:x', 'secret-session');
   const b = await call('GET', '/api/settings/backup');
   const file = JSON.parse(b.__bytes.toString());

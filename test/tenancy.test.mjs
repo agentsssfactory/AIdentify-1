@@ -128,3 +128,45 @@ test('every storage key family used in the code is classified as tenant or syste
   assert.deepEqual(missing, [], 'classify these in lib/tenancy.js (TENANT_FAMILIES or SYSTEM_FAMILIES/SYSTEM_KEYS): ' + missing.join(', '));
   for (const fam of TENANT_FAMILIES) assert.equal(ownerOf(fam + 'x@y.test').owner, 'x@y.test', fam + ' resolves to its account');
 });
+
+// ---- TEN-1.2: switching at the point the owner is learned, and the agency view ----
+test('reach(): public and system switch to the named account; a tenant reaches another account only through a proven link', async () => {
+  const { reach } = await import('../lib/tenancy.js');
+  const AG = 'agency@desk.test', CL = 'client@shop.test';
+  const base = memStore({ ...seed(), as_users: { [AG]: { kind: 'agency', agency: AG, agencyRole: 'owner' }, [CL]: { kind: 'client', agency: AG }, [A]: {}, [B]: {} }, ['as_credits:' + AG]: { plan: 'agency' } });
+  const sys = systemStore(base);
+  const pub = sys.forPublic();
+  await assert.rejects(pub.get('as_data:' + A), TenancyError, 'public cannot read a tenant row');
+  assert.deepEqual(JSON.parse((await (await reach(pub, A)).get('as_data:' + A)).v), { a: 1 }, 'after a routing row names the owner');
+  await assert.rejects((await reach(pub, A)).get('as_data:' + B), TenancyError, 'and only that owner');
+  const a = sys.forTenant(A);
+  assert.equal(await reach(a, A), a, 'same account: unchanged');
+  await assert.rejects(reach(a, B), TenancyError, 'no link between two ordinary accounts');
+  const client = sys.forTenant(CL);
+  assert.ok(await (await reach(client, AG, 'wallet')).get('as_credits:' + AG), 'a client reads its agency wallet');
+  assert.equal(await reach(base, B), base, 'a plain store (unit tests, scripts) is unchanged');
+});
+
+test('across(): an agency works on itself and its own clients and staff, one tenant per operation, never on a stranger', async () => {
+  const { across } = await import('../lib/tenancy.js');
+  const AG = 'agency@desk.test', CL = 'client@shop.test', ST = 'staff@desk.test', NEW = 'new@shop.test';
+  const users = { [AG]: { kind: 'agency', agency: AG, agencyRole: 'owner' }, [CL]: { kind: 'client', agency: AG }, [ST]: { kind: 'staff', agency: AG, agencyRole: 'member' }, [A]: {}, [B]: {} };
+  const base = memStore({ ...seed(), as_users: users, ['as_data:' + CL]: { c: 1 }, ['as_ag:' + AG]: { name: 'Desk' } });
+  const sys = systemStore(base);
+  for (const who of [AG, ST]) { // the owner, and a staff member acting for the agency
+    const v = await across(sys.forTenant(who), AG, 'test');
+    assert.deepEqual(JSON.parse((await v.get('as_ag:' + AG)).v), { name: 'Desk' });
+    assert.deepEqual(JSON.parse((await v.get('as_data:' + CL)).v), { c: 1 }, who + ' reaches the agency client');
+    await v.put('as_aguse:' + CL, '{}', 1);
+    assert.ok(await v.get('as_users'), 'system rows stay readable');
+    await assert.rejects(v.get('as_data:' + A), TenancyError, who + ' cannot reach a stranger');
+    await assert.rejects(v.put('as_data:' + B, '{}', 1), TenancyError);
+    const rows = await v.getMany(['as_data:' + CL, 'as_ag:' + AG]);
+    assert.deepEqual(rows.map((r) => r.k), ['as_data:' + CL, 'as_ag:' + AG], 'getMany keeps the order of the keys');
+  }
+  const v = await across(sys.forTenant(AG), AG);
+  await assert.rejects(v.get('as_data:' + NEW), TenancyError, 'not a client yet');
+  users[NEW] = { kind: 'client', agency: AG }; base.m.set('as_users', { k: 'as_users', v: JSON.stringify(users), at: 3 });
+  assert.equal(await v.get('as_data:' + NEW), null, 'a client created during the request is reachable once its user record exists');
+  await assert.rejects(across(sys.forTenant(A), AG), TenancyError, 'an outsider cannot open the agency view');
+});
