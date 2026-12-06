@@ -5,6 +5,21 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Security
+- **Tenant isolation, enforced twice (TEN-1).** Every row now belongs to an account (`tenant_id`), and one account can
+  no longer read or change another's rows, even through a bug: the app scopes every request, webhook and background
+  job to one account, and PostgreSQL Row-Level Security (enabled and forced) hides every other account's rows. No
+  scope = no rows. Agency staff act on a client only when the account list proves the link. Only `admin` sees every
+  account; the `pricing` team sees billing data only; Settings backup/restore are admin-only.
+- **Two database logins.** `npm run db:setup` keeps your login as the owner (`DATABASE_ADMIN_URL`) and points
+  `DATABASE_URL` at `aaas_app` (no superuser, no BYPASSRLS, does not own the tables). The server refuses to start on
+  a login that could bypass Row-Level Security (`ALLOW_DB_SUPERUSER=1` overrides on your own computer only).
+  `TENANCY=audit` logs instead of refusing, for a first deploy on an existing database.
+- Agent project folders and S3 uploads are kept per account (`data/projects/<account key>/`, `aaas-media/<account key>/`).
+  Before, two accounts using the same project name shared one folder.
+- Backups, exports and the users report run in system scope and refuse a read that did not, so they can never be
+  silently empty. See `docs/DATABASE.md`.
+
 ### Changed
 - **`.env.example` is complete and every key you must fill in is `keyyyy`.** Google sign-in, the database, Composio, Tavily, Vercel, Slack, cron, the session secret and the admin
   password are active lines set to `keyyyy`; optional settings (other AI providers, email, WhatsApp, Razorpay, Eka, GitHub, Gumroad, browser, limits...) are commented with a

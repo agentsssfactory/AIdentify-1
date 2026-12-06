@@ -1,5 +1,50 @@
 # Fix report — v2.15.12 (30 Nov 2026), earlier versions below
 
+## TEN-1 — Pooled multi-tenancy: tenant_id + PostgreSQL Row-Level Security, fail-closed
+
+Branch `feat/tenant-isolation`. Commits TEN-1.1 … TEN-1.7. How it works: `docs/DATABASE.md`.
+
+**Before merging or deploying anywhere:** after this change the server refuses to start on a database login that could bypass
+Row-Level Security (a superuser, BYPASSRLS, or the tables' owner). Every existing database is in that state today. For each
+environment, either run `npm run db:setup` against it first, or deploy with `TENANCY=audit`, watch the log, run
+`db:setup`, then remove `TENANCY`. Docker Compose and `scripts/setup-postgres.sh` do this themselves.
+
+| Rule (from the brief) | Before | Now |
+|---|---|---|
+| 1 tenant_id NOT NULL UUID FK | no tenant column; isolation only by key naming in app code | `aaas_tenants(id uuid)`; `agentsphere_kv.tenant_id uuid not null references aaas_tenants`, backfilled from the keys (an unknown key family stops the migration and is listed) |
+| 2 tenant-first indexes | `k` only | `(tenant_id, k text_pattern_ops)` |
+| 3 RLS + FORCE | none | enabled + forced on `agentsphere_kv` and `aaas_logins`; views `security_invoker` on PG 15+ |
+| 4 never trust the client's tenant | already from the signed token | unchanged; delegation (agency, wallet) checked centrally against `as_users` |
+| 5 SET LOCAL per transaction, no pool leakage | no transactions | every store operation = one transaction with `set_config(…, true)`; a failed one is rolled back and its connection discarded |
+| 6 composite tenant FKs | n/a | n/a: rows are JSON values with no SQL relations; the one FK is kv → tenants |
+| 7 no superuser / BYPASSRLS, fail closed | the app used whatever login `.env` had | `aaas_app` login; start-up guard refuses superuser, BYPASSRLS, table owner, RLS not forced; no scope = no rows |
+| Files / S3 | `data/projects/<slug>` shared by every account; `aaas-media/<id>` | `data/projects/<account key>/<slug>`; `aaas-media/<account key>/<id>` |
+
+Verified (`npm test`, PGlite = PostgreSQL 18 in-process, real roles and RLS):
+- `test/tenancy.test.mjs`: key ownership, scoped store refusals, delegation, `reach`/`across`.
+- `test/tenant-isolation.test.mjs`: account A cannot reach B through any route; pricing sees billing rows only.
+- `test/tenancy-jobs.test.mjs`: each background job works on one account's scope.
+- `test/tenancy-rls.test.mjs`: as a non-superuser login with the JS guard bypassed, A sees no B rows; no scope = 0 rows and
+  inserts fail; a failed transaction leaves no scope behind; compare-and-swap under 8 writers; migration backfill.
+- `test/tenancy-roles.test.mjs`: guard verdicts (superuser, owner, not forced, BYPASSRLS refused; `aaas_app` accepted),
+  `aaas_app` cannot disable RLS or migrate, blind reads refused, audit mode, idempotent `.env` plan.
+- `test/tenancy-files.test.mjs`: two accounts with the same project name keep separate files; S3 keys carry the account key.
+- Each new test failed before its change. Full suite at TEN-1.6: 521 pass, 0 fail, 11 skipped.
+
+Not done (said plainly):
+- `as_users` (every account, with password hashes) is still one system row readable in every scope. Next step: its own table with RLS.
+- RLS here keys off a setting the app sets: it stops app bugs, not SQL injection running as `aaas_app`.
+- **Open decision:** the documented read-only reporting login no longer works on PG 15+ (the views need the raw table under `security_invoker`). Cheap alternative: use `security_invoker` only when the owner is a superuser/BYPASSRLS; otherwise plain views owned by the (forced) owner, and a reporting role with view grants plus `ALTER ROLE … SET app.scope = 'system'`.
+- Old project folders (`data/projects/<slug>`) are left in place and not used.
+
+**UNVERIFIED** (a human must run):
+- `npm run db:fix` (the local login fails with 28P01 today), then `npm run db:setup`, then `npm start`. In psql as `aaas_app`, `select count(*) from agentsphere_kv` must return 0.
+- `npm run db:fix -- --app-role` when the owner has no CREATEROLE.
+- `docker compose up -d` (the server creates `aaas_app` from `DATABASE_ADMIN_URL`) and `sudo bash scripts/setup-postgres.sh` on EC2.
+- Real PostgreSQL in CI (`test/storage.test.mjs`, needs `DATABASE_URL_TEST`), Neon (`sql.transaction` path, `neon_superuser` refused), a Vercel deploy.
+- An existing production database: deploy with `TENANCY=audit` first, check the log, then remove it.
+- A real S3 upload under the new prefix.
+
 ## ENV-1 — `.env.example` up to date, `keyyyy` placeholders behave as "not set"
 
 Branch `docs/google-signin-env` (no new branch, by request). Commits: AUTH-1 (Google block), ENV-1.1, ENV-1.2, ENV-1.3.

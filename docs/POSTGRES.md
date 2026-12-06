@@ -13,7 +13,8 @@ docker compose up -d db        # PostgreSQL only (user aaas, password aaas, data
 npm run db:setup               # creates the tables, copies data/kv.json in, writes DATABASE_URL into .env
 npm start                      # the app now uses PostgreSQL
 ```
-(`docker compose up -d` runs the app in Docker too, already connected.)
+(`docker compose up -d` runs the app in Docker too, already connected: as the owner `aaas` it creates the app login
+`aaas_app` on start and then works as `aaas_app`; see [DATABASE.md](DATABASE.md).)
 
 **Without Docker (Windows):** install PostgreSQL from postgresql.org/download/windows (keep port 5432, note the
 password you choose for `postgres`). Open **SQL Shell (psql)**, sign in as `postgres`, then:
@@ -33,6 +34,10 @@ Using AWS RDS instead: create a PostgreSQL instance, put its address in `.env` a
 `DATABASE_URL=postgres://user:password@your-rds-host:5432/aaas` and run `npm run db:setup`.
 
 `npm run db:setup` is safe to run again: it never deletes anything and copies `data/kv.json` only the first time.
+
+**Since TEN-1 the app uses two logins.** `db:setup` keeps the login you gave it as the owner (`DATABASE_ADMIN_URL`) and
+points `DATABASE_URL` at a new data-only login, `aaas_app`, which is under Row-Level Security. The server refuses to
+start on a superuser login. How the isolation works and what to do on Neon: [DATABASE.md](DATABASE.md).
 
 ## 2. What you can see (readable tables — no passwords, tokens or keys)
 
@@ -58,9 +63,12 @@ npm run users -- --logins --since 2026-11-10           # every sign-up and sign-
 ```
 
 **With a database app** (pgAdmin or DBeaver, free): new connection → host `localhost` (on the server: use an SSH
-tunnel), port 5432, database `aaas`, user `aaas`, the password from `DATABASE_URL` in `.env`. Open the views above.
+tunnel), port 5432, database `aaas`, user `aaas`, the password from `DATABASE_ADMIN_URL` in `.env`. Open the views above
+after `select set_config('app.scope', 'system', false);`.
 
-**With psql:** `psql "$DATABASE_URL"` (on the server, from the project folder: `psql "$(grep ^DATABASE_URL= .env | cut -d= -f2-)"`)
+**With psql:** `psql "$DATABASE_ADMIN_URL"` (on the server, from the project folder: `psql "$(grep ^DATABASE_ADMIN_URL= .env | cut -d= -f2-)"`).
+The rows are protected by Row-Level Security, so first run `select set_config('app.scope', 'system', false);`,
+or the views below show 0 rows (see [DATABASE.md](DATABASE.md) section 5). In pgAdmin, run the same line first.
 
 ### Ready-made questions
 ```sql
@@ -93,16 +101,16 @@ select business, industry, city, enquiries, leads, posts from aaas_businesses or
 The promotion itself isn't recorded on accounts; use the date it started (`signed_up_at >= …`).
 Sign-ins before v2.15.5 weren't recorded (for those, `last_seen_at` shows the latest).
 
-## 4. Optional: a read-only login (for a teammate or a reporting tool)
-Run once as the database owner (`psql "$DATABASE_URL"`):
-```sql
-create role aaas_readonly with login password 'another-strong-password';
-grant usage on schema public to aaas_readonly;
-grant select on aaas_users, aaas_logins, aaas_businesses, aaas_enquiries, aaas_leads, aaas_posts to aaas_readonly;
-```
-It can read only these six — not `agentsphere_kv`, so never passwords or keys.
+## 4. A read-only login (for a teammate or a reporting tool): on hold since TEN-1 (open decision)
+On PostgreSQL 15+ the views run with the reader's rights so that Row-Level Security filters them too. The read-only login
+that used to be described here would therefore need to read `agentsphere_kv` itself, which holds password hashes and
+encrypted keys, so do not create it that way. Until the team decides how reporting logins should work (see DATABASE.md
+section 7), share exports from `npm run users -- --csv file.csv` instead.
 
 ## 5. Keep it safe
 - Emails and phone numbers are personal data: keep exports inside the team, delete CSVs when done.
-- Back up daily on the server: `pg_dump "$DATABASE_URL" -Fc -f aaas-$(date +%F).dump` (restore with `pg_restore`).
+- Back up daily on the server: `node scripts/db-backup.mjs backup` ([BACKUPS.md](BACKUPS.md)). For `pg_dump`, run it as a
+  superuser (EC2: `sudo -u postgres pg_dump aaas -Fc -f aaas-$(date +%F).dump`; Docker: `aaas` is the superuser). As the
+  owner or `aaas_app` it is expected to stop with a row-level security error, because the tables are under FORCE RLS
+  (**UNVERIFIED**: not run here).
 - Port 5432 stays closed to the internet (both setups bind to this machine only). Reach it with an SSH tunnel.

@@ -8,7 +8,8 @@ All app data lives in one Postgres table (`agentsphere_kv`) per schema: `demo` (
 
 ## Commands (run on a trusted machine; DATABASE_URL from the env file, never printed)
 ```bash
-export AIDENTIFY_ENV_FILE=/path/to/prod-or-staging.env   # holds DATABASE_URL (+ DATABASE_SCHEMA)
+export AIDENTIFY_ENV_FILE=/path/to/prod-or-staging.env   # holds DATABASE_ADMIN_URL (the owner; else DATABASE_URL) + DATABASE_SCHEMA
+# the scripts read in system scope and refuse to write a backup from a read that was not (docs/DATABASE.md)
 export BACKUP_KEY='<long random string kept in the password manager>'   # encrypts the file
 node scripts/db-backup.mjs backup --schema demo --out /secure/backups
 node scripts/db-backup.mjs verify --file /secure/backups/aidentify-demo-<time>.json.gz.enc

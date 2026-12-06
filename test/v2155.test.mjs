@@ -93,5 +93,5 @@ test('db:setup writes DATABASE_URL into .env once and never prints the password'
   assert.equal(txt.match(/DATABASE_URL=/g).length, 1);
   assert.equal(mask('postgres://aaas:s3cret@localhost:5432/aaas'), 'postgres://aaas:****@localhost:5432/aaas');
   const compose = fs.readFileSync(path.join(ROOT, 'docker-compose.yml'), 'utf8');
-  assert.match(compose, /image: postgres:16/); assert.match(compose, /DATABASE_URL: postgres:\/\/aaas:/); assert.match(compose, /127\.0\.0\.1:5432:5432/);
+  assert.match(compose, /image: postgres:16/); assert.match(compose, /DATABASE_ADMIN_URL: postgres:\/\/aaas:/); assert.match(compose, /\bDATABASE_URL: postgres:\/\/aaas_app:/); // TEN-1: the app runs as aaas_app, never the superuser assert.match(compose, /127\.0\.0\.1:5432:5432/);
 });

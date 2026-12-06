@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { sqlStore, appRoleSql, applyGrants, rlsProblems, assertSystemRead, SYSTEM_PRE } from '../lib/db.js';
+import { sqlStore, appRoleSql, applyGrants, rlsProblems, assertSystemRead, ensureAppLogin, SYSTEM_PRE } from '../lib/db.js';
 import { systemStore } from '../lib/tenancy.js';
 import { planLogins, writeEnvKey, withLogin } from '../scripts/db-setup.mjs';
 
@@ -109,6 +109,19 @@ test('TENANCY=audit: the database runs as system (the JS guard only logs), for a
     process.env.TENANCY = 'enforce';
     assert.equal(await app.bind({ scope: 'tenant', email: A }).get('as_data:' + B), null, 'enforce: hidden by the database');
   } finally { if (before === undefined) delete process.env.TENANCY; else process.env.TENANCY = before; }
+});
+
+test('server start with both URLs (Docker): the owner creates the app login once, safe, and never changes it after', { skip }, async () => {
+  const { q } = await db();
+  const OWNER = 'postgres://postgres:ownerpw@db:5432/aaas', APP = 'postgres://aaas_app:first-pw@db:5432/aaas';
+  assert.equal(await ensureAppLogin(q, OWNER, OWNER), 'same', 'one login for both: nothing to create (the guard then refuses it)');
+  assert.equal(await ensureAppLogin(q, APP, OWNER), 'created');
+  const attrs = (await q(`select rolsuper, rolbypassrls, rolcreaterole, rolcreatedb, rolcanlogin from pg_roles where rolname = 'aaas_app'`))[0];
+  assert.deepEqual(attrs, { rolsuper: false, rolbypassrls: false, rolcreaterole: false, rolcreatedb: false, rolcanlogin: true });
+  assert.equal(await ensureAppLogin(q, 'postgres://aaas_app:other-pw@db:5432/aaas', OWNER), 'exists', 'an existing login is left as it is (no password change)');
+  assert.equal(await ensureAppLogin(q, 'postgres://nopass_app@db:5432/aaas', OWNER), 'skipped', 'no password: not created');
+  await q('set role aaas_app');
+  assert.deepEqual(await rlsProblems(q), [], 'the created login passes the start-up guard');
 });
 
 test('db:setup .env plan: the owner moves to DATABASE_ADMIN_URL once; a re-run changes nothing', () => {

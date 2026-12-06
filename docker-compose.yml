@@ -26,7 +26,10 @@ services:
     environment:
       HOST: 0.0.0.0
       PORT: 3000
-      DATABASE_URL: postgres://aaas:${POSTGRES_PASSWORD:-aaas}@db:5432/aaas
+      # TEN-1: "aaas" is the owner (a superuser in this image): it migrates and creates the app login on start.
+      # The app itself runs as "aaas_app" (no superuser, no BYPASSRLS), under Row-Level Security.
+      DATABASE_ADMIN_URL: postgres://aaas:${POSTGRES_PASSWORD:-aaas}@db:5432/aaas
+      DATABASE_URL: postgres://aaas_app:${AAAS_APP_PASSWORD:-aaas_app}@db:5432/aaas
     depends_on:
       db:
         condition: service_healthy
