@@ -31,3 +31,13 @@ test('a Gmail connection made through the Composio popup pauses with the reason 
 test('ordinary failures still retry, so a short network blip does not stop the campaign', () => {
   assert.equal(classifySendError(new Error('something odd happened')).kind, 'retry');
 });
+
+test('outreach counts only Gmail connections that can send: a popup-only Gmail never starts a campaign', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const { ROOT } = await import('./helpers.mjs');
+  const src = fs.readFileSync(path.join(ROOT, 'lib', 'outreach.js'), 'utf8');
+  assert.match(src, /filter\(\(c\) => c\.via !== 'composio-account'\)/, 'the popup connection is filtered out');
+  assert.equal((src.match(/await sendableIds\(st, email\)/g) || []).length, 3, 'all three checks use it');
+  assert.doesNotMatch(src, /await connectedIds\(st, email\)\.catch/, 'no check still counts the popup connection');
+});
