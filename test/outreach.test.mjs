@@ -123,7 +123,7 @@ test('setup: sign up, Gmail not connected yet', async () => {
 test('submit needs a connected Gmail', async () => {
   const c = await make(srv, tok, CSV);
   const r = await srv.api(`/api/outreach/campaigns/${c.id}/submit`, {}, tok);
-  assert.equal(r.status, 400); assert.match(r.d.message || r.d.error || JSON.stringify(r.d), /Connect Gmail/);
+  assert.equal(r.status, 400); assert.match(r.d.message || r.d.error || JSON.stringify(r.d), /Connect an email account/);
   await srv.api(`/api/outreach/campaigns/${c.id}/delete`, {}, tok);
   await connect(srv, tok);
   assert.equal((await srv.api('/api/outreach/status', undefined, tok)).d.gmail, true);
@@ -229,7 +229,7 @@ test('Gmail sign-in fails: the campaign pauses, rows stay pending, nothing is lo
   smtp.state.failAuth = true;
   await tick(srv);
   let c = await get(srv, tok, id);
-  assert.equal(c.status, 'paused'); assert.match(c.pausedReason, /Reconnect Gmail/);
+  assert.equal(c.status, 'paused'); assert.match(c.pausedReason, /Reconnect your email/);
   assert.deepEqual([c.counts.sent, c.counts.pending, c.counts.invalid], [0, 3, 0]);
   smtp.state.failAuth = false;
   await srv.api(`/api/outreach/campaigns/${id}/resume`, {}, tok); await tick(srv);

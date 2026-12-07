@@ -1531,9 +1531,10 @@ function outreachPage() {
   if (!OUT.poll) OUT.poll = setInterval(() => { if (screen === 'outreach' && OUT.view === 'list' && !OUT.loading && !OUT.busy && OUT.d && ['running', 'awaiting_approval'].includes(OUT.d.status) && document.visibilityState === 'visible' && !(document.activeElement && document.activeElement.matches && document.activeElement.matches('input,textarea,select'))) outLoad(); }, 8000);
   const st = OUT.status, L = (st && st.limits) || {};
   const head = `<h1>Outreach</h1><p class="sub">Upload a CSV of businesses with their emails, or with their phone numbers for WhatsApp. Chief writes one message, you approve it once, and the agent sends it within safe daily limits. Every row shows whether it was sent, is still pending, or is invalid.</p>
-    ${st && !st.gmail && !(OUT.d && OUT.d.channel === 'whatsapp') ? '<div class="notice" role="alert" style="margin-bottom:14px"><b>Gmail is not connected.</b> Emails go out from your own mailbox. <button class="btn-ghost" type="button" data-act="go" data-screen="settings" data-tab="integrations">Connect Gmail</button></div>' : ''}
+    ${st && !st.mailbox && !(OUT.d && OUT.d.channel === 'whatsapp') ? '<div class="notice" role="alert" style="margin-bottom:14px"><b>No email account is connected.</b> Emails go out from your own mailbox: Gmail / Google Workspace, Outlook / Microsoft 365, or any business email. <button class="btn-ghost" type="button" data-act="go" data-screen="settings" data-tab="integrations">Connect your email</button></div>' : ''}
+    ${outMailFrom(st)}
     ${st && st.senderMissing ? `<div class="notice" role="alert" style="margin-bottom:14px"><b>Which Gmail address did you connect?</b> Emails are sent from it, and Composio could not read it from your account. <div class="row-actions" style="margin-top:8px"><input class="out-in" data-out-in="misc.sender" value="${esc((OUT.misc && OUT.misc.sender) || '')}" placeholder="name@gmail.com" aria-label="Gmail address" style="max-width:320px"><button class="btn" type="button" data-out="save-sender">Save${OUT.d && OUT.d.status === 'paused' ? ' and resume' : ''}</button></div></div>` : ''}
-    ${st ? `<p class="small">Safe limits: up to ${esc(L.perDay)} emails a day and ${esc(L.perHour)} an hour, so your mailbox is not flagged as spam. Every email ends with an opt-out line.</p>${st.gmail && !st.bounces ? '<p class="small">Bounced emails are found and marked Invalid automatically only when Gmail is connected with an app password. With this connection, check your Gmail for “Delivery Status Notification” messages.</p>' : ''}` : ''}`;
+    ${st ? `<p class="small">Safe limits: up to ${esc(L.perDay)} emails a day and ${esc(L.perHour)} an hour, so your mailbox is not flagged as spam. Every email ends with an opt-out line.</p>${st.mailbox && !st.bounces ? '<p class="small">Bounced emails are found and marked Invalid automatically only for a Gmail app password or a business email at a known provider. With this connection, check your inbox for “Delivery Status Notification” messages.</p>' : ''}` : ''}`;
   if (!OUT.loaded) return head + '<p class="small">Loading…</p>';
   return head + (OUT.view === 'new' ? outWizard() : outList());
 }
@@ -1544,12 +1545,12 @@ function outList() {
   if (!d) return top + '<div class="callout"><b>No campaigns yet.</b><p class="small" style="margin:6px 0 0">Press <b>+ New campaign</b>, upload a CSV with a business name column and an email or phone column, and Chief drafts the message for you.</p></div>';
   const tile = (key, label, n, hint) => `<button class="tile" type="button" data-out="filter" data-f="${key}" ${OUT.filter === key ? 'aria-current="true" style="border-color:var(--blue)"' : ''}><div class="k">${esc(label)}</div><div class="v">${n}</div><div class="hint">${esc(hint)}</div></button>`;
   const valid = k.sent + k.pending, pct = valid ? Math.round((k.sent / valid) * 100) : 100;
-  const stuck = k.check ? `<p class="small" role="alert"><b>${k.check} email${k.check === 1 ? '' : 's'} need a manual check:</b> the agent was interrupted while sending, so it may or may not have gone out. Look in your Gmail Sent folder. Then use “Send again” on the row if it did not go.</p>` : '';
+  const stuck = k.check ? `<p class="small" role="alert"><b>${k.check} email${k.check === 1 ? '' : 's'} need a manual check:</b> the agent was interrupted while sending, so it may or may not have gone out. Look in your mailbox’s Sent folder. Then use “Send again” on the row if it did not go.</p>` : '';
   let panel = '';
   if (d.status === 'awaiting_approval') {
     const samples = (OUT.ap && OUT.ap.samples) || [];
     panel = `<section class="card" style="padding:14px;margin:12px 0"><b>Review before anything is sent</b>
-      <p class="small">${d.channel === 'whatsapp' ? `${k.pending} WhatsApp message${k.pending === 1 ? '' : 's'} will go out one at a time from your linked WhatsApp number, at most ${esc(Math.min(L0().perDay, ((OUT.status || {}).waLimits || {}).perDay || 100))} a day.` : `${k.pending} email${k.pending === 1 ? '' : 's'} will go out from your Gmail, at most ${esc(L0().perDay)} a day.`} Nothing has been sent yet. These are the first ${samples.length || 3} as they will look:</p>
+      <p class="small">${d.channel === 'whatsapp' ? `${k.pending} WhatsApp message${k.pending === 1 ? '' : 's'} will go out one at a time from your linked WhatsApp number, at most ${esc(Math.min(L0().perDay, ((OUT.status || {}).waLimits || {}).perDay || 100))} a day.` : `${k.pending} email${k.pending === 1 ? '' : 's'} will go out from ${esc(outBoxName())}, at most ${esc(L0().perDay)} a day.`} Nothing has been sent yet. These are the first ${samples.length || 3} as they will look:</p>
       ${samples.map((s) => `<article class="draft"><div class="small">To: ${esc(s.to)}</div><b>${esc(s.subject)}</b><p style="white-space:pre-wrap">${esc(s.body)}</p></article>`).join('')}
       <div class="row-actions"><button class="btn" type="button" data-out="approve" ${OUT.ap ? '' : 'disabled'}>Approve &amp; start sending</button><button class="btn-ghost" type="button" data-out="decline">Decline</button></div></section>`;
   } else if (d.status === 'draft') {
@@ -1585,7 +1586,7 @@ function outWizard() {
   const w = OUT.w || (OUT.w = outWiz()), p = w.preview, st = OUT.status || {};
   const goals = Object.entries(st.goals || {}).map(([id, label]) => `<option value="${esc(id)}" ${w.goal === id ? 'selected' : ''}>${esc(label)}</option>`).join('');
   const wa = w.channel === 'whatsapp';
-  const channelBlock = [['email', 'Email', 'from your own Gmail'], ['whatsapp', 'WhatsApp', 'from your linked WhatsApp number']].map(([v, l, h]) => `<label class="row-actions" style="align-items:center"><input type="radio" name="out-channel" value="${v}" data-out-chan="${v}" ${w.channel === v ? 'checked' : ''}> <span><b>${l}</b> <span class="small">${h}</span></span></label>`).join('');
+  const channelBlock = [['email', 'Email', 'from your own mailbox (' + outBoxName() + ')'], ['whatsapp', 'WhatsApp', 'from your linked WhatsApp number']].map(([v, l, h]) => `<label class="row-actions" style="align-items:center"><input type="radio" name="out-channel" value="${v}" data-out-chan="${v}" ${w.channel === v ? 'checked' : ''}> <span><b>${l}</b> <span class="small">${h}</span></span></label>`).join('');
   const waNotice = wa ? `<div class="notice"><b>WhatsApp is free but unofficial.</b> It sends from your linked WhatsApp the way WhatsApp Web does, and WhatsApp can restrict a number that sends too much. AIdentify sends only what you approve, one number at a time, at most ${esc(((st.waLimits || {}).perHour) || 20)} an hour and ${esc(((st.waLimits || {}).perDay) || 100)} a day, and never to groups. Use it for people who expect to hear from you. ${st.whatsapp ? '' : '<button class="btn-ghost" type="button" data-act="go" data-screen="settings" data-tab="integrations">Connect WhatsApp</button>'}</div>` : '';
   const step1 = `<section class="card stack" style="padding:14px;margin:12px 0"><b>1 · Channel and CSV</b>
       <fieldset class="stack" style="border:0;padding:0;margin:0"><legend class="small">Send this campaign by</legend>${channelBlock}</fieldset>
@@ -1606,6 +1607,14 @@ function outWizard() {
       <p class="small" style="margin:0">{{business_name}} becomes each row’s business name and {{sender_name}} becomes ${esc(st.sender || 'your business name')}. Nothing else changes between ${wa ? 'messages' : 'emails'}. ${wa ? 'A “Reply STOP to opt out” line is added automatically.' : 'An opt-out line is added automatically.'}</p>
       <div class="row-actions"><button class="btn" type="button" data-out="create" ${w.busy === 'create' ? 'disabled' : ''}>${w.busy === 'create' ? 'Saving…' : 'Continue to review'}</button><button class="btn-ghost" type="button" data-out="back">Cancel</button></div></section>` : `<div class="row-actions"><button class="btn-ghost" type="button" data-out="back">Cancel</button></div>`;
   return `<h2>New campaign</h2>${step1}${step2}`;
+}
+// MAIL-3: which connected mailbox outreach sends from; a picker when more than one is connected
+const outBoxName = () => { const m = (OUT.status || {}).mailbox; return m ? (m.acct || m.name) : 'your email'; };
+function outMailFrom(st) {
+  if (!st || !st.mailbox || (OUT.d && OUT.d.channel === 'whatsapp')) return '';
+  const list = st.mailboxes || [], lab = (m) => m.name + (m.acct ? ' (' + m.acct + ')' : '');
+  if (list.length < 2) return `<p class="small">Emails go out from <b>${esc(lab(st.mailbox))}</b>.</p>`;
+  return `<label class="small" style="display:block;margin-bottom:10px">Send from <select data-out-mailfrom aria-label="Send from">${list.map((m) => `<option value="${esc(m.id)}"${m.id === st.mailbox.id ? ' selected' : ''}>${esc(lab(m))}</option>`).join('')}</select></label>`;
 }
 async function outDo(a, b) {
   const base = `/api/outreach/campaigns/${OUT.sel}`;
@@ -1648,7 +1657,7 @@ async function outDo(a, b) {
   if (a === 'cancel') { if (!window.confirm('Cancel this campaign? Emails already sent stay sent; the rest will not be sent.')) return; await api(base + '/cancel', {}); await outLoad(); return; }
   if (a === 'delete') { if (!window.confirm('Delete this campaign and its results?')) return; await api(base + '/delete', {}); OUT.sel = ''; await outLoad(); return; }
   if (a === 'retry') { const r = await api(base + '/retry', {}); flash(r.moved ? `${r.moved} row${r.moved === 1 ? '' : 's'} reset. Press Resume if the campaign is paused.` : 'Nothing to retry: only rows that failed delivery can be retried.'); await outLoad(); return; }
-  if (a === 'again') { if (!window.confirm('Send this row again? Do this only if it is not in your Gmail Sent folder, otherwise the business receives two emails.')) return; await api(base + '/retry', { n: Number(b.dataset.n) }); await outLoad(); return; }
+  if (a === 'again') { if (!window.confirm('Send this row again? Do this only if it is not in your mailbox’s Sent folder, otherwise the business receives two emails.')) return; await api(base + '/retry', { n: Number(b.dataset.n) }); await outLoad(); return; }
   if (a === 'edit') { OUT.edit = { subject: OUT.d.subject, body: OUT.d.body }; render(); return; }
   if (a === 'edit-cancel') { OUT.edit = null; render(); return; }
   if (a === 'save-tpl') { await api(base + '/template', { subject: OUT.edit.subject, body: OUT.edit.body }); OUT.edit = null; flash('Message saved.'); await outLoad(); return; }
@@ -1661,6 +1670,11 @@ async function outDo(a, b) {
 root.addEventListener('click', async (e) => {
   const b = e.target.closest && e.target.closest('[data-out]'); if (!b || b.disabled) return;
   try { await outDo(b.dataset.out, b); } catch (x) { flash(x.message); render(); }
+});
+root.addEventListener('change', async (e) => {
+  const t = e.target; if (!t || !t.matches || !t.matches('[data-out-mailfrom]')) return;
+  try { const r = await api('/api/outreach/mail-from', { id: t.value }); OUT.status = { ...(OUT.status || {}), mailbox: r.mailbox }; flash('Outreach emails now go out from ' + (r.mailbox.acct || r.mailbox.name) + '.'); } catch (x) { flash(x.message); }
+  render();
 });
 root.addEventListener('input', (e) => {
   const t = e.target; if (!t || !t.matches) return;

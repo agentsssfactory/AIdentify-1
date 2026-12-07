@@ -48,7 +48,10 @@ test('outreach counts only Gmail connections that can send: a popup-only Gmail n
   const path = await import('node:path');
   const { ROOT } = await import('./helpers.mjs');
   const src = fs.readFileSync(path.join(ROOT, 'lib', 'outreach.js'), 'utf8');
-  assert.match(src, /filter\(\(c\) => c\.via !== 'composio-account'\)/, 'the popup connection is filtered out');
-  assert.equal((src.match(/await sendableIds\(st, email\)/g) || []).length, 3, 'all three checks use it');
+  const mailer = fs.readFileSync(path.join(ROOT, 'lib', 'mailer.js'), 'utf8');
+  // MAIL-3: the list of sending mailboxes lives in the mailer, shared by outreach and every other email send
+  assert.match(mailer, /c\.id === id && c\.via !== 'composio-account'/, 'the popup connection is filtered out');
+  assert.match(src, /const sendableIds = \(st, email\) => sendableMailIds\(st, email\);/);
+  assert.ok((src.match(/await sendableIds\(st, email\)/g) || []).length >= 3, 'the tick, submit and resume checks use it');
   assert.doesNotMatch(src, /await connectedIds\(st, email\)\.catch/, 'no check still counts the popup connection');
 });

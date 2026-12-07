@@ -21,7 +21,7 @@ test('the inline scripts of clinic.html still parse', () => {
 test('the wizard offers Email or WhatsApp first, and a different channel clears the file', () => {
   assert.match(html, /data-out-chan="\$\{v\}"/, 'one radio per channel');
   assert.match(html, /\['whatsapp', 'WhatsApp', 'from your linked WhatsApp number'\]/);
-  assert.match(html, /\['email', 'Email', 'from your own Gmail'\]/);
+  assert.ok(html.includes("['email', 'Email', 'from your own mailbox (' + outBoxName() + ')']"), 'the email channel names the connected mailbox');
   assert.match(html, /if \(t\.matches\('\[data-out-chan\]'\)\) \{[\s\S]*?w\.csv = ''[\s\S]*?w\.preview = null/, 'a channel change clears the CSV and preview');
   assert.match(html, /WhatsApp is free but unofficial\./, 'the ban-risk warning shows next to the choice');
   assert.match(html, /Connect WhatsApp/, 'a not-linked WhatsApp gets a way to connect');
