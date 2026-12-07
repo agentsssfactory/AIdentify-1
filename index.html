@@ -131,7 +131,8 @@ h1,h2,h3{margin:0;font-weight:400}h2{font-family:var(--serif);font-size:25px;let
 .go:hover{background:#106EBE}.go:active{background:#005A9E}.link:hover{color:#106EBE}
 .topbar{position:sticky;top:0;z-index:20;height:56px;display:flex;align-items:center;gap:16px;padding:0 20px;background:var(--bg);border-bottom:1px solid var(--line)}
 .topbar .brand{font-size:19px;color:var(--ink)}
-.search{margin-left:auto;display:flex;align-items:center;gap:8px;width:300px;height:36px;border:1px solid var(--bd);border-radius:8px;padding:0 10px;background:var(--soft);color:var(--mute)}
+body.bot-mode .topbar{padding-right:212px} /* Bot Mode: the Dashboard and theme controls float over the top right (clinic.html .bot-controls), so keep the bell and avatar clear of them */
+.search{margin-left:auto;display:flex;align-items:center;gap:8px;flex:0 1 300px;min-width:150px;height:36px;border:1px solid var(--bd);border-radius:8px;padding:0 10px;background:var(--soft);color:var(--mute)}
 .search:focus-within{border-color:var(--accent);background:var(--bg)}
 .search input{flex:1;min-width:0;border:0;outline:0;background:none;font:inherit;font-size:13.5px;color:var(--ink)}
 .shell{display:grid;grid-template-columns:220px 1fr;min-height:calc(100vh - 56px);position:relative;z-index:1}
