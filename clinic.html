@@ -1345,6 +1345,22 @@ async function loadInteg(force) {
   await loadWaq();
   if (screen === 'settings' && tabs.settings === 'integrations') render();
 }
+// MAIL-1: any business mailbox (Zoho, GoDaddy, Hostinger, Titan, Microsoft 365, a company server) by SMTP.
+// The server and port are filled in from the address when the provider is known; the server checks the login before saving.
+let smtpDraft = { user: '', host: '', port: '465', note: '' };
+function smtpCard(items) {
+  const it = items.find((x) => x.id === 'smtp'), m = integMsg.smtp, d = smtpDraft;
+  if (it) return `<div class="draft conn"><div><b>Business email</b> <span class="pill ${it.status === 'error' ? 'overdue' : 'approved'}">${it.status === 'error' ? 'Error — reconnect' : 'Connected as ' + esc(it.acct || '')}</span><div class="small">Approved emails and outreach go out from this mailbox.</div></div>
+    <div class="actions"><button class="btn-danger" type="button" data-act="integ-disconnect" data-id="smtp" data-name="Business email">Disconnect</button></div></div>`;
+  return `<details class="draft conn"${m || d.user ? ' open' : ''}><summary><b>Business email (any provider)</b> <span class="small">Zoho, GoDaddy, Hostinger, Titan, Microsoft 365, your own mail server…</span></summary>
+    <form class="stack" data-act="smtp-connect" novalidate style="margin-top:10px">
+      <p class="small">Enter your business address and press “Find settings”. If your provider uses two-step sign-in, create an app password in its security settings and use that.</p>
+      <div class="two"><label>Email address<input name="user" type="email" maxlength="120" placeholder="you@yourbusiness.com" autocomplete="off" value="${esc(d.user)}"></label><label>Password or app password<input name="pass" type="password" maxlength="200" autocomplete="new-password"></label></div>
+      <div class="two"><label>SMTP server<input name="host" maxlength="253" placeholder="smtp.yourprovider.com" autocomplete="off" value="${esc(d.host)}"></label><label>Port<select name="port"><option value="465"${d.port === '465' ? ' selected' : ''}>465 (SSL)</option><option value="587"${d.port === '587' ? ' selected' : ''}>587 (STARTTLS)</option></select></label></div>
+      ${d.note ? `<p class="small">${esc(d.note)}</p>` : ''}
+      ${m ? `<div class="small ${m.err ? 'bad' : ''}" role="status">${esc(m.t)}</div>` : ''}
+      <div class="row-actions"><button class="btn-ghost" type="button" data-act="smtp-guess">Find settings</button><button class="btn" type="submit">Connect business email</button></div></form></details>`;
+}
 function setIntegrations() {
   if (!integ) { loadInteg(); return '<p class="small">Loading your connections…</p>'; }
   const items = integ.items || [], wa = state.whatsapp || {};
@@ -1364,6 +1380,7 @@ function setIntegrations() {
       <form class="stack" data-act="gmail-pw" novalidate style="margin-top:10px"><p class="small">1. Turn on 2-Step Verification for your Google account. 2. Open <a class="link" href="https://myaccount.google.com/apppasswords" target="_blank" rel="noopener">myaccount.google.com/apppasswords</a>, create an app password named “AIdentify”. 3. Paste it here. Approved emails then go out from this Gmail.</p>
         <div class="two"><label>Gmail address<input name="user" type="email" maxlength="120" placeholder="you@gmail.com" autocomplete="off"></label><label>App password (16 letters)<input name="pass" type="password" maxlength="40" autocomplete="new-password" placeholder="abcd efgh ijkl mnop"></label></div>
         ${integMsg.gmailpw ? `<div class="small ${integMsg.gmailpw.err ? 'bad' : ''}" role="status">${esc(integMsg.gmailpw.t)}</div>` : ''}<div class="row-actions"><button class="btn" type="submit">Connect Gmail</button></div></form></details>`}
+    ${smtpCard(items)}
     <p class="small">Social accounts sign in through one managed connector (Composio), the same path for Facebook, Instagram, LinkedIn and X. <button class="btn-ghost" type="button" data-act="integ-refresh">Refresh status</button></p>`;
 }
 // WhatsApp: the free QR link is the main way in. The paid official API is only for bulk marketing.
@@ -2289,6 +2306,32 @@ async function act(name, el) {
       const id = el.dataset.id; integBusy = id; render();
       try { await api('/api/connectors/disconnect', { c: id }); integMsg[id] = { t: 'Disconnected.' }; } catch (e) { integMsg[id] = { t: e.message, err: 1 }; }
       integBusy = ''; integ = null; await loadInteg(true); render(); return;
+    }
+    if (name === 'smtp-guess') { // MAIL-1: fill the server and port from the address
+      const f = Object.fromEntries(new FormData(el.closest('form')).entries());
+      smtpDraft = { ...smtpDraft, user: String(f.user || '').trim(), host: String(f.host || '').trim(), port: String(f.port || '465') };
+      if (!R.email(smtpDraft.user).ok) { integMsg.smtp = { t: 'Enter your full email address first.', err: true }; render(); return; }
+      integMsg.smtp = { t: 'Looking up your mail server…' }; render();
+      try {
+        const g = await api('/api/connectors/mail-server', { address: smtpDraft.user });
+        if (g.provider) { smtpDraft = { ...smtpDraft, host: g.host, port: String(g.port), note: g.name + (g.note ? ': ' + g.note : '') }; integMsg.smtp = { t: 'Found ' + g.name + '. Enter the password and connect.' }; }
+        else integMsg.smtp = { t: 'Your provider was not recognised. Type the SMTP server and port your email provider lists (often in its help pages under “SMTP settings”).' };
+      } catch (e) { integMsg.smtp = { t: e.message, err: true }; }
+      render(); return;
+    }
+    if (name === 'smtp-connect') {
+      const f = Object.fromEntries(new FormData(el).entries());
+      smtpDraft = { ...smtpDraft, user: String(f.user || '').trim(), host: String(f.host || '').trim(), port: String(f.port || '465') };
+      if (!R.email(smtpDraft.user).ok) { integMsg.smtp = { t: 'Enter your full email address.', err: true }; render(); return; }
+      if (!f.pass) { integMsg.smtp = { t: 'Enter the password (or app password) for this mailbox.', err: true }; render(); return; }
+      if (!smtpDraft.host) { integMsg.smtp = { t: 'Enter the SMTP server, or press “Find settings”.', err: true }; render(); return; }
+      integMsg.smtp = { t: 'Signing in to ' + smtpDraft.host + '…' }; render();
+      try {
+        await api('/api/connectors/key', { c: 'smtp', fields: { user: smtpDraft.user, pass: f.pass, host: smtpDraft.host, port: smtpDraft.port } });
+        flash('Business email connected. Approved emails now go out from ' + smtpDraft.user + '.');
+        smtpDraft = { user: '', host: '', port: '465', note: '' }; integMsg.smtp = null; integ = null; await reload();
+      } catch (e) { integMsg.smtp = { t: e.message, err: true }; render(); }
+      return;
     }
     if (name === 'gmail-pw') {
       const f = Object.fromEntries(new FormData(el).entries());
