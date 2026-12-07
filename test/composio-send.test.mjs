@@ -66,27 +66,35 @@ test('when Composio asks for the sender, the send fails with its question, so th
   } finally { sendNeedsFrom = false; }
 });
 
+test('when no address is found, the result says which step failed', async () => {
+  accountEmail = ''; profileEmail = '';
+  const r = await composioSenderAddress({ ca: CA, email: EMAIL });
+  assert.equal(r.address, '');
+  assert.deepEqual(r.tried, ['account: no email field', 'profile: no email address in the reply']);
+  accountEmail = 'Sender@Gmail.com';
+});
+
 test('the sender address comes from the connected account, lower-cased', async () => {
   calls = []; accountEmail = 'Sender@Gmail.com';
-  assert.equal(await composioSenderAddress({ ca: CA, email: EMAIL }), 'sender@gmail.com');
+  assert.equal((await composioSenderAddress({ ca: CA, email: EMAIL })).address, 'sender@gmail.com');
   assert.equal(calls.some((x) => x.path.includes('GMAIL_GET_PROFILE')), false, 'no profile lookup when the account has it');
 });
 
 test('when the account has no address, the Gmail profile gives it', async () => {
   calls = []; accountEmail = ''; profileEmail = 'profile@gmail.com';
-  assert.equal(await composioSenderAddress({ ca: CA, email: EMAIL }), 'profile@gmail.com');
+  assert.equal((await composioSenderAddress({ ca: CA, email: EMAIL })).address, 'profile@gmail.com');
   assert.ok(calls.some((x) => x.path.endsWith('/GMAIL_GET_PROFILE')));
 });
 
 test('when no address can be read, it returns empty (the send then pauses with a reason)', async () => {
   accountEmail = ''; profileEmail = '';
-  assert.equal(await composioSenderAddress({ ca: CA, email: EMAIL }), '');
+  assert.equal((await composioSenderAddress({ ca: CA, email: EMAIL })).address, '');
   accountEmail = 'Sender@Gmail.com';
 });
 
 test('a foreign connection is not read as a sender', async () => {
   accountUser = 'as_someone_else'; accountEmail = 'x@gmail.com'; profileEmail = '';
-  assert.equal(await composioSenderAddress({ ca: CA, email: EMAIL }), '', 'the account belongs to someone else');
+  assert.equal((await composioSenderAddress({ ca: CA, email: EMAIL })).address, '', 'the account belongs to someone else');
   accountUser = null; accountEmail = 'Sender@Gmail.com';
 });
 

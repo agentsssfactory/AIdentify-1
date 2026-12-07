@@ -1514,6 +1514,7 @@ function outreachPage() {
   const st = OUT.status, L = (st && st.limits) || {};
   const head = `<h1>Outreach</h1><p class="sub">Upload a CSV of businesses with their emails, or with their phone numbers for WhatsApp. Chief writes one message, you approve it once, and the agent sends it within safe daily limits. Every row shows whether it was sent, is still pending, or is invalid.</p>
     ${st && !st.gmail && !(OUT.d && OUT.d.channel === 'whatsapp') ? '<div class="notice" role="alert" style="margin-bottom:14px"><b>Gmail is not connected.</b> Emails go out from your own mailbox. <button class="btn-ghost" type="button" data-act="go" data-screen="settings" data-tab="integrations">Connect Gmail</button></div>' : ''}
+    ${st && st.senderMissing ? `<div class="notice" role="alert" style="margin-bottom:14px"><b>Which Gmail address did you connect?</b> Emails are sent from it, and Composio could not read it from your account. <div class="row-actions" style="margin-top:8px"><input class="out-in" data-out-in="misc.sender" value="${esc((OUT.misc && OUT.misc.sender) || '')}" placeholder="name@gmail.com" aria-label="Gmail address" style="max-width:320px"><button class="btn" type="button" data-out="save-sender">Save${OUT.d && OUT.d.status === 'paused' ? ' and resume' : ''}</button></div></div>` : ''}
     ${st ? `<p class="small">Safe limits: up to ${esc(L.perDay)} emails a day and ${esc(L.perHour)} an hour, so your mailbox is not flagged as spam. Every email ends with an opt-out line.</p>${st.gmail && !st.bounces ? '<p class="small">Bounced emails are found and marked Invalid automatically only when Gmail is connected with an app password. With this connection, check your Gmail for “Delivery Status Notification” messages.</p>' : ''}` : ''}`;
   if (!OUT.loaded) return head + '<p class="small">Loading…</p>';
   return head + (OUT.view === 'new' ? outWizard() : outList());
@@ -1613,6 +1614,15 @@ async function outDo(a, b) {
   if (a === 'approve') {
     if (!OUT.ap) return; OUT.busy = 'approve';
     try { const r = await api('/api/agents/approval', { id: OUT.ap.id, decision: 'approve' }); flash(r.approval.status === 'done' ? r.approval.result : 'Not started: ' + (r.approval.result || 'it could not be approved.')); } finally { OUT.busy = ''; }
+    await outLoad(); return;
+  }
+  if (a === 'save-sender') {
+    const v = String((OUT.misc && OUT.misc.sender) || '').trim();
+    if (!v) throw new Error('Type the Gmail address first.');
+    await api('/api/connectors/sender', { id: 'gmail', address: v });
+    OUT.misc.sender = '';
+    if (OUT.d && OUT.d.status === 'paused') { await api(`/api/outreach/campaigns/${OUT.sel}/resume`, {}); flash('Saved. The campaign is sending again.'); }
+    else flash('Saved. Emails will be sent from ' + v + '.');
     await outLoad(); return;
   }
   if (a === 'decline') { if (OUT.ap) await api('/api/agents/approval', { id: OUT.ap.id, decision: 'reject' }); flash('Declined. Nothing was sent.'); await outLoad(); return; }
