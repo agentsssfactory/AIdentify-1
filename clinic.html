@@ -1492,7 +1492,7 @@ function crm() {
 // ---- OUT-1: Outreach. Upload a CSV of businesses, Chief writes one email, the owner approves once, the agent sends row by row ----
 // Every row ends up Sent, Pending or Invalid. All text typed here is kept in OUT.w / OUT.edit, so a re-render never wipes it.
 const OUT = { loaded: false, loading: false, status: null, list: [], sel: '', d: null, ap: null, view: 'list', filter: '', q: '', page: 1, w: null, edit: null, misc: { optemail: '' }, poll: null, busy: '' };
-const outWiz = () => ({ step: 1, csv: '', file: '', preview: null, name: '', goal: 'marketing', note: '', subject: '', body: '', source: '', busy: '' });
+const outWiz = () => ({ step: 1, channel: 'email', csv: '', file: '', preview: null, name: '', goal: 'marketing', note: '', subject: '', body: '', source: '', busy: '' });
 const OUT_STATE = { draft: 'Draft', awaiting_approval: 'Waiting for your approval', running: 'Sending', paused: 'Paused', done: 'Finished', cancelled: 'Cancelled' };
 const outPill = (s) => s === 'sent' ? '<span class="pill approved">Sent</span>' : s === 'invalid' ? '<span class="pill rejected">Invalid</span>' : '<span class="pill pending">Pending</span>';
 async function outLoad() {
@@ -1512,8 +1512,8 @@ function outreachPage() {
   if (!OUT.loaded && !OUT.loading) outLoad();
   if (!OUT.poll) OUT.poll = setInterval(() => { if (screen === 'outreach' && OUT.view === 'list' && !OUT.loading && !OUT.busy && OUT.d && ['running', 'awaiting_approval'].includes(OUT.d.status) && document.visibilityState === 'visible' && !(document.activeElement && document.activeElement.matches && document.activeElement.matches('input,textarea,select'))) outLoad(); }, 8000);
   const st = OUT.status, L = (st && st.limits) || {};
-  const head = `<h1>Outreach</h1><p class="sub">Upload a CSV of businesses and their emails. Chief writes one email, you approve it once, and the agent sends it from your own Gmail within safe daily limits. Every row shows whether it was sent, is still pending, or has an invalid email.</p>
-    ${st && !st.gmail ? '<div class="notice" role="alert" style="margin-bottom:14px"><b>Gmail is not connected.</b> Emails go out from your own mailbox. <button class="btn-ghost" type="button" data-act="go" data-screen="settings" data-tab="integrations">Connect Gmail</button></div>' : ''}
+  const head = `<h1>Outreach</h1><p class="sub">Upload a CSV of businesses with their emails, or with their phone numbers for WhatsApp. Chief writes one message, you approve it once, and the agent sends it within safe daily limits. Every row shows whether it was sent, is still pending, or is invalid.</p>
+    ${st && !st.gmail && !(OUT.d && OUT.d.channel === 'whatsapp') ? '<div class="notice" role="alert" style="margin-bottom:14px"><b>Gmail is not connected.</b> Emails go out from your own mailbox. <button class="btn-ghost" type="button" data-act="go" data-screen="settings" data-tab="integrations">Connect Gmail</button></div>' : ''}
     ${st ? `<p class="small">Safe limits: up to ${esc(L.perDay)} emails a day and ${esc(L.perHour)} an hour, so your mailbox is not flagged as spam. Every email ends with an opt-out line.</p>${st.gmail && !st.bounces ? '<p class="small">Bounced emails are found and marked Invalid automatically only when Gmail is connected with an app password. With this connection, check your Gmail for “Delivery Status Notification” messages.</p>' : ''}` : ''}`;
   if (!OUT.loaded) return head + '<p class="small">Loading…</p>';
   return head + (OUT.view === 'new' ? outWizard() : outList());
@@ -1522,7 +1522,7 @@ function outList() {
   const d = OUT.d, k = d && d.counts;
   const picker = OUT.list.length ? `<label class="crm-search" style="max-width:420px">Campaign<select class="out-in" data-out-sel aria-label="Campaign">${OUT.list.map((c) => `<option value="${esc(c.id)}" ${c.id === OUT.sel ? 'selected' : ''}>${esc(c.name)} · ${esc(OUT_STATE[c.status] || c.status)} · ${c.counts.sent}/${c.counts.total} sent</option>`).join('')}</select></label>` : '';
   const top = `<div class="primary-row"><button class="btn big" type="button" data-out="new">+ New campaign</button></div>${picker}`;
-  if (!d) return top + '<div class="callout"><b>No campaigns yet.</b><p class="small" style="margin:6px 0 0">Press <b>+ New campaign</b>, upload a CSV with a business name column and an email column, and Chief drafts the email for you.</p></div>';
+  if (!d) return top + '<div class="callout"><b>No campaigns yet.</b><p class="small" style="margin:6px 0 0">Press <b>+ New campaign</b>, upload a CSV with a business name column and an email or phone column, and Chief drafts the message for you.</p></div>';
   const tile = (key, label, n, hint) => `<button class="tile" type="button" data-out="filter" data-f="${key}" ${OUT.filter === key ? 'aria-current="true" style="border-color:var(--blue)"' : ''}><div class="k">${esc(label)}</div><div class="v">${n}</div><div class="hint">${esc(hint)}</div></button>`;
   const valid = k.sent + k.pending, pct = valid ? Math.round((k.sent / valid) * 100) : 100;
   const stuck = k.check ? `<p class="small" role="alert"><b>${k.check} email${k.check === 1 ? '' : 's'} need a manual check:</b> the agent was interrupted while sending, so it may or may not have gone out. Look in your Gmail Sent folder. Then use “Send again” on the row if it did not go.</p>` : '';
@@ -1530,7 +1530,7 @@ function outList() {
   if (d.status === 'awaiting_approval') {
     const samples = (OUT.ap && OUT.ap.samples) || [];
     panel = `<section class="card" style="padding:14px;margin:12px 0"><b>Review before anything is sent</b>
-      <p class="small">${k.pending} email${k.pending === 1 ? '' : 's'} will go out from your Gmail, at most ${esc(L0().perDay)} a day. Nothing has been sent yet. These are the first ${samples.length || 3} as they will look:</p>
+      <p class="small">${d.channel === 'whatsapp' ? `${k.pending} WhatsApp message${k.pending === 1 ? '' : 's'} will go out one at a time from your linked WhatsApp number, at most ${esc(Math.min(L0().perDay, ((OUT.status || {}).waLimits || {}).perDay || 100))} a day.` : `${k.pending} email${k.pending === 1 ? '' : 's'} will go out from your Gmail, at most ${esc(L0().perDay)} a day.`} Nothing has been sent yet. These are the first ${samples.length || 3} as they will look:</p>
       ${samples.map((s) => `<article class="draft"><div class="small">To: ${esc(s.to)}</div><b>${esc(s.subject)}</b><p style="white-space:pre-wrap">${esc(s.body)}</p></article>`).join('')}
       <div class="row-actions"><button class="btn" type="button" data-out="approve" ${OUT.ap ? '' : 'disabled'}>Approve &amp; start sending</button><button class="btn-ghost" type="button" data-out="decline">Decline</button></div></section>`;
   } else if (d.status === 'draft') {
@@ -1542,44 +1542,49 @@ function outList() {
     panel = `<div class="notice" style="margin:12px 0"><b>Paused.</b> ${esc(d.pausedReason || '')}<div class="row-actions" style="margin-top:8px"><button class="btn" type="button" data-out="resume">Resume</button><button class="btn-danger" type="button" data-out="cancel">Cancel campaign</button></div></div>`;
   } else panel = `<div class="row-actions" style="margin:12px 0"><button class="btn-danger" type="button" data-out="delete">Delete campaign</button></div>`;
   const editor = OUT.edit ? `<section class="card stack" style="padding:14px;margin:12px 0"><b>Edit the message</b>
-      <label>Subject<input data-out-in="edit.subject" maxlength="200" value="${esc(OUT.edit.subject)}"></label>
-      <label>Message<textarea data-out-in="edit.body" rows="9" maxlength="5000">${esc(OUT.edit.body)}</textarea></label>
+      ${d.channel === 'whatsapp' ? '' : `<label>Subject<input data-out-in="edit.subject" maxlength="200" value="${esc(OUT.edit.subject)}"></label>`}
+      <label>Message<textarea data-out-in="edit.body" rows="9" maxlength="${d.channel === 'whatsapp' ? 1000 : 5000}">${esc(OUT.edit.body)}</textarea></label>
       <p class="small" style="margin:0">Use {{business_name}} and {{sender_name}}. Saving a message that was waiting for approval withdraws that approval.</p>
       <div class="row-actions"><button class="btn" type="button" data-out="save-tpl">Save message</button><button class="btn-ghost" type="button" data-out="edit-cancel">Cancel</button></div></section>` : '';
-  const rows = d.rows.map((r) => `<tr><td>${r.n}</td><td><b>${esc(r.name || '—')}</b></td><td>${esc(r.email)}</td><td>${outPill(r.status)}</td><td class="small">${r.status === 'sent' && r.sentAt ? esc(when(new Date(r.sentAt).toISOString())) : esc(r.reason || '')}${r.check ? ` <button class="btn-ghost" type="button" data-out="again" data-n="${r.n}">Send again</button>` : ''}</td></tr>`).join('');
+  const rows = d.rows.map((r) => `<tr><td>${r.n}</td><td><b>${esc(r.name || '—')}</b></td><td>${esc(d.channel === 'whatsapp' ? r.phone : r.email)}</td><td>${outPill(r.status)}</td><td class="small">${r.status === 'sent' && r.sentAt ? esc(when(new Date(r.sentAt).toISOString())) : esc(r.reason || '')}${r.check ? ` <button class="btn-ghost" type="button" data-out="again" data-n="${r.n}">Send again</button>` : ''}</td></tr>`).join('');
   const tabsHtml = [['', 'All', k.total], ['sent', 'Sent', k.sent], ['pending', 'Pending', k.pending], ['invalid', 'Invalid', k.invalid]].map(([id, label, n]) => `<button type="button" role="tab" aria-selected="${OUT.filter === id}" class="${OUT.filter === id ? 'on' : ''}" data-out="filter" data-f="${id}">${label} <span class="badge">${n}</span></button>`).join('');
   return `${top}
     <h2>${esc(d.name)} <span class="pill ${d.status === 'running' || d.status === 'done' ? 'approved' : d.status === 'cancelled' ? 'rejected' : 'pending'}">${esc(OUT_STATE[d.status] || d.status)}</span></h2>
-    <p class="small">${esc(d.goalLabel)} · Subject: “${esc(d.subject)}” · Created ${esc(when(new Date(d.createdAt).toISOString()))}${d.sentToday != null ? ` · ${d.sentToday} sent in the last 24 hours` : ''}</p>
+    <p class="small">${esc(d.goalLabel)} · ${d.channel === 'whatsapp' ? 'WhatsApp, one at a time' : `Subject: “${esc(d.subject)}”`} · Created${esc(when(new Date(d.createdAt).toISOString()))}${d.sentToday != null ? ` · ${d.sentToday} sent in the last 24 hours` : ''}</p>
     <div class="kpis" data-out-kpis>${tile('', 'Rows in file', k.total, 'All rows')}${tile('sent', 'Sent', k.sent, 'Delivered to the mail server')}${tile('pending', 'Pending', k.pending, d.etaDays && (d.status === 'running' || d.status === 'paused') ? `about ${d.etaDays} day${d.etaDays === 1 ? '' : 's'} left` : 'Waiting to be sent')}${tile('invalid', 'Invalid', k.invalid, 'Wrong or unreachable email')}</div>
     <div role="progressbar" aria-label="Sent so far" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" style="height:8px;border-radius:99px;background:rgba(255,255,255,.08);overflow:hidden;margin:-6px 0 12px"><div style="height:100%;width:${pct}%;background:var(--green)"></div></div>
     ${stuck}${panel}${editor}
     <div class="tabbar" role="tablist">${tabsHtml}</div>
-    <label class="crm-search">Search<input class="out-in" data-out-q value="${esc(OUT.q)}" placeholder="Business, email or reason" autocomplete="off"></label>
-    <div class="scroll"><table><thead><tr><th>Row</th><th>Business</th><th>Email</th><th>Status</th><th>Details</th></tr></thead><tbody>${rows || `<tr><td colspan="5">${OUT.filter || OUT.q ? 'No rows match.' : 'No rows.'}</td></tr>`}</tbody></table></div>
+    <label class="crm-search">Search<input class="out-in" data-out-q value="${esc(OUT.q)}" placeholder="Business, email, number or reason" autocomplete="off"></label>
+    <div class="scroll"><table><thead><tr><th>Row</th><th>Business</th><th>${d.channel === 'whatsapp' ? 'WhatsApp number' : 'Email'}</th><th>Status</th><th>Details</th></tr></thead><tbody>${rows || `<tr><td colspan="5">${OUT.filter || OUT.q ? 'No rows match.' : 'No rows.'}</td></tr>`}</tbody></table></div>
     <div class="row-actions" style="margin-top:10px;align-items:center">${d.pages > 1 ? `<button class="btn-ghost" type="button" data-out="page" data-p="${d.page - 1}" ${d.page <= 1 ? 'disabled' : ''}>Previous</button><span class="small">Page ${d.page} of ${d.pages} · ${d.total} rows</span><button class="btn-ghost" type="button" data-out="page" data-p="${d.page + 1}" ${d.page >= d.pages ? 'disabled' : ''}>Next</button>` : `<span class="small">${d.total} row${d.total === 1 ? '' : 's'}</span>`}
       <button class="btn-ghost" type="button" data-out="export">Download results (CSV)</button>${k.invalid ? '<button class="btn-ghost" type="button" data-out="retry">Retry failed deliveries</button>' : ''}</div>
-    <div class="row-actions" style="margin-top:14px;align-items:center"><input class="out-in" data-out-in="misc.optemail" value="${esc(OUT.misc.optemail)}" placeholder="Someone asked to stop? Type their email" aria-label="Email to opt out" style="max-width:320px"><button class="btn-ghost" type="button" data-out="optout">Mark as opted out</button></div>`;
+    <div class="row-actions" style="margin-top:14px;align-items:center"><input class="out-in" data-out-in="misc.optemail" value="${esc(OUT.misc.optemail)}" placeholder="Someone asked to stop? Type their email or phone number" aria-label="Email or phone number to opt out" style="max-width:320px"><button class="btn-ghost" type="button" data-out="optout">Mark as opted out</button></div>`;
 }
 const L0 = () => (OUT.status && OUT.status.limits) || {};
 function outWizard() {
   const w = OUT.w || (OUT.w = outWiz()), p = w.preview, st = OUT.status || {};
   const goals = Object.entries(st.goals || {}).map(([id, label]) => `<option value="${esc(id)}" ${w.goal === id ? 'selected' : ''}>${esc(label)}</option>`).join('');
-  const step1 = `<section class="card stack" style="padding:14px;margin:12px 0"><b>1 · Upload your CSV</b>
-      <label>CSV file <span class="small">(needs an email column; a business name column is best. Up to ${esc(st.maxRows || 2000)} rows)</span><input type="file" accept=".csv,text/csv" data-out-file></label>
+  const wa = w.channel === 'whatsapp';
+  const channelBlock = [['email', 'Email', 'from your own Gmail'], ['whatsapp', 'WhatsApp', 'from your linked WhatsApp number']].map(([v, l, h]) => `<label class="row-actions" style="align-items:center"><input type="radio" name="out-channel" value="${v}" data-out-chan="${v}" ${w.channel === v ? 'checked' : ''}> <span><b>${l}</b> <span class="small">${h}</span></span></label>`).join('');
+  const waNotice = wa ? `<div class="notice"><b>WhatsApp is free but unofficial.</b> It sends from your linked WhatsApp the way WhatsApp Web does, and WhatsApp can restrict a number that sends too much. AIdentify sends only what you approve, one number at a time, at most ${esc(((st.waLimits || {}).perHour) || 20)} an hour and ${esc(((st.waLimits || {}).perDay) || 100)} a day, and never to groups. Use it for people who expect to hear from you. ${st.whatsapp ? '' : '<button class="btn-ghost" type="button" data-act="go" data-screen="settings" data-tab="integrations">Connect WhatsApp</button>'}</div>` : '';
+  const step1 = `<section class="card stack" style="padding:14px;margin:12px 0"><b>1 · Channel and CSV</b>
+      <fieldset class="stack" style="border:0;padding:0;margin:0"><legend class="small">Send this campaign by</legend>${channelBlock}</fieldset>
+      ${waNotice}
+      <label>CSV file <span class="small">(${wa ? 'needs a phone column' : 'needs an email column'}; a business name column is best. Up to ${esc(st.maxRows || 2000)} rows)</span><input type="file" accept=".csv,text/csv" data-out-file></label>
       ${w.file ? `<p class="small">File: <b>${esc(w.file)}</b></p>` : ''}
       ${w.busy === 'preview' ? '<p class="small">Checking every address, including whether each domain can receive email…</p>' : ''}
       ${p ? `<div class="kpis"><div class="tile"><div class="k">Rows</div><div class="v">${p.total}</div></div><div class="tile"><div class="k">Will be sent</div><div class="v">${p.valid}</div></div><div class="tile"><div class="k">Invalid</div><div class="v">${p.invalid}</div></div></div>
-      <p class="small">Business name column: <b>${esc(p.columns.name || 'none found (greeting will say “there”)')}</b> · Email column: <b>${esc(p.columns.email)}</b>${p.unchecked ? ` · ${p.unchecked} domain${p.unchecked === 1 ? '' : 's'} could not be checked` : ''}</p>
-      ${p.invalidRows.length ? `<div class="scroll" style="max-height:220px"><table><thead><tr><th>Row</th><th>Business</th><th>Email</th><th>Problem</th></tr></thead><tbody>${p.invalidRows.map((r) => `<tr><td>${r.n}</td><td>${esc(r.name || '—')}</td><td>${esc(r.email)}</td><td class="small">${esc(r.reason)}</td></tr>`).join('')}</tbody></table></div><p class="small">Invalid rows are kept in the dashboard, marked Invalid, and are never emailed.</p>` : '<p class="small">Every row looks valid.</p>'}` : ''}</section>`;
+      <p class="small">Business name column: <b>${esc(p.columns.name || 'none found (greeting will say “there”)')}</b> · ${wa ? 'Phone' : 'Email'} column: <b>${esc(wa ? p.columns.phone : p.columns.email)}</b>${p.unchecked ? ` · ${p.unchecked} domain${p.unchecked === 1 ? '' : 's'} could not be checked` : ''}</p>
+      ${p.invalidRows.length ? `<div class="scroll" style="max-height:220px"><table><thead><tr><th>Row</th><th>Business</th><th>${wa ? 'Phone' : 'Email'}</th><th>Problem</th></tr></thead><tbody>${p.invalidRows.map((r) => `<tr><td>${r.n}</td><td>${esc(r.name || '—')}</td><td>${esc(wa ? r.phone : r.email)}</td><td class="small">${esc(r.reason)}</td></tr>`).join('')}</tbody></table></div><p class="small">Invalid rows are kept in the dashboard, marked Invalid, and are never emailed.</p>` : '<p class="small">Every row looks valid.</p>'}` : ''}</section>`;
   const step2 = p && p.valid ? `<section class="card stack" style="padding:14px;margin:12px 0"><b>2 · The message</b>
       <label>Campaign name<input data-out-in="w.name" maxlength="80" value="${esc(w.name)}" placeholder="e.g. Diwali offer for local shops"></label>
       <label>What is the email for?<select data-out-in="w.goal">${goals}</select></label>
       <label>Anything Chief should know? <span class="small">(optional)</span><input data-out-in="w.note" maxlength="300" value="${esc(w.note)}" placeholder="e.g. mention the free first month"></label>
       <div><button class="btn-ghost" type="button" data-out="draft" ${w.busy === 'draft' ? 'disabled' : ''}>${w.busy === 'draft' ? 'Chief is writing…' : (w.subject ? 'Write it again with Chief' : 'Draft with Chief')}</button> ${w.source ? `<span class="small">${w.source === 'chief' ? 'Written by Chief.' : 'Standard wording (AI is not available right now). Edit it freely.'}</span>` : ''}</div>
-      <label>Subject<input data-out-in="w.subject" maxlength="200" value="${esc(w.subject)}"></label>
-      <label>Message<textarea data-out-in="w.body" rows="9" maxlength="5000">${esc(w.body)}</textarea></label>
-      <p class="small" style="margin:0">{{business_name}} becomes each row’s business name and {{sender_name}} becomes ${esc(st.sender || 'your business name')}. Nothing else changes between emails. An opt-out line is added automatically.</p>
+      ${wa ? '' : `<label>Subject<input data-out-in="w.subject" maxlength="200" value="${esc(w.subject)}"></label>`}
+      <label>${wa ? 'WhatsApp message' : 'Message'}<textarea data-out-in="w.body" rows="${wa ? 6 : 9}" maxlength="${wa ? 1000 : 5000}">${esc(w.body)}</textarea></label>
+      <p class="small" style="margin:0">{{business_name}} becomes each row’s business name and {{sender_name}} becomes ${esc(st.sender || 'your business name')}. Nothing else changes between ${wa ? 'messages' : 'emails'}. ${wa ? 'A “Reply STOP to opt out” line is added automatically.' : 'An opt-out line is added automatically.'}</p>
       <div class="row-actions"><button class="btn" type="button" data-out="create" ${w.busy === 'create' ? 'disabled' : ''}>${w.busy === 'create' ? 'Saving…' : 'Continue to review'}</button><button class="btn-ghost" type="button" data-out="back">Cancel</button></div></section>` : `<div class="row-actions"><button class="btn-ghost" type="button" data-out="back">Cancel</button></div>`;
   return `<h2>New campaign</h2>${step1}${step2}`;
 }
@@ -1591,13 +1596,13 @@ async function outDo(a, b) {
   if (a === 'page') { OUT.page = Math.max(1, Number(b.dataset.p) || 1); await outLoad(); return; }
   if (a === 'draft') {
     const w = OUT.w; w.busy = 'draft'; render();
-    try { const r = await api('/api/outreach/draft', { goal: w.goal, note: w.note }); w.subject = r.subject; w.body = r.body; w.source = r.source; } finally { w.busy = ''; render(); }
+    try { const r = await api('/api/outreach/draft', { goal: w.goal, note: w.note, channel: w.channel }); w.subject = r.subject || ''; w.body = r.body; w.source = r.source; } finally { w.busy = ''; render(); }
     return;
   }
   if (a === 'create') {
     const w = OUT.w; w.busy = 'create'; render();
     try {
-      const c = await api('/api/outreach/campaigns', { name: w.name || (w.file ? w.file.replace(/\.csv$/i, '') : 'Outreach'), goal: w.goal, subject: w.subject, body: w.body, csv: w.csv });
+      const c = await api('/api/outreach/campaigns', { name: w.name || (w.file ? w.file.replace(/\.csv$/i, '') : 'Outreach'), goal: w.goal, channel: w.channel, subject: w.subject, body: w.body, csv: w.csv });
       OUT.sel = c.id; OUT.filter = ''; OUT.q = ''; OUT.page = 1;
       await api(`/api/outreach/campaigns/${c.id}/submit`, {});
       OUT.view = 'list'; OUT.w = null; flash('Review the samples below, then approve to start sending.');
@@ -1637,10 +1642,15 @@ root.addEventListener('input', (e) => {
 root.addEventListener('change', async (e) => {
   const t = e.target; if (!t || !t.matches) return;
   if (t.matches('[data-out-sel]')) { OUT.sel = t.value; OUT.filter = ''; OUT.q = ''; OUT.page = 1; OUT.edit = null; await outLoad(); return; }
+  if (t.matches('[data-out-chan]')) {
+    // a different channel reads a different column, so the file and the preview are cleared
+    const w = OUT.w; if (!w) return;
+    w.channel = t.value; w.file = ''; w.csv = ''; w.preview = null; w.subject = ''; w.body = ''; w.source = ''; render(); return;
+  }
   if (t.matches('[data-out-file]')) {
     const f = t.files && t.files[0], w = OUT.w; if (!f || !w) return;
     w.file = f.name; w.preview = null; w.busy = 'preview'; render();
-    try { w.csv = await f.text(); w.preview = await api('/api/outreach/preview', { csv: w.csv }); if (!w.name) w.name = f.name.replace(/\.csv$/i, '').replace(/[_-]+/g, ' ').slice(0, 80); }
+    try { w.csv = await f.text(); w.preview = await api('/api/outreach/preview', { csv: w.csv, channel: w.channel }); if (!w.name) w.name = f.name.replace(/\.csv$/i, '').replace(/[_-]+/g, ' ').slice(0, 80); }
     catch (x) { w.csv = ''; flash(x.message); } finally { w.busy = ''; render(); }
   }
 });

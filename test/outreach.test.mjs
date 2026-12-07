@@ -306,7 +306,8 @@ test('owner app: Outreach is a tab directly below CRM, CRM is untouched, and no 
   const block = html.slice(html.indexOf('// ---- OUT-1: Outreach'), html.indexOf('// Skills: standing instructions'));
   assert.ok(block.length > 3000);
   assert.ok(!/state\.role\s*===|role\s*===/.test(block), 'layout code does not branch on industry');
-  assert.ok(/esc\(r\.email\)/.test(block) && /esc\(r\.name/.test(block), 'CSV-derived cells are escaped');
+  assert.ok(/esc\((d\.channel === 'whatsapp' \? r\.phone : )?r\.email\)|esc\(r\.email\)/.test(block) && /esc\(r\.name/.test(block), 'CSV-derived cells are escaped');
+  assert.ok(/esc\(d\.channel === 'whatsapp' \? r\.phone : r\.email\)/.test(block), 'the phone or email cell is escaped');
 });
 
 test('Chief can report on outreach (read-only) and has no tool that sends it', async () => {
