@@ -10,7 +10,7 @@ import { classifySendError } from '../lib/outreach.js';
 import { ROOT } from './helpers.mjs';
 
 const EMAIL = 'owner@mybiz.test', CA = 'ca_123';
-let srv, base, calls = [], accountEmail = 'Sender@Gmail.com', profileEmail = '', accountUser = null;
+let srv, base, calls = [], accountEmail = 'Sender@Gmail.com', profileEmail = '', accountUser = null, sendNeedsFrom = false;
 
 before(async () => {
   srv = http.createServer((req, res) => {
@@ -23,7 +23,10 @@ before(async () => {
         return send(200, { status: 'ACTIVE', user_id: accountUser || composioUser(EMAIL), ...acct });
       }
       if (req.url === '/api/v3.1/tools/execute/GMAIL_GET_PROFILE') return send(200, { successful: true, data: { emailAddress: profileEmail } });
-      if (req.url === '/api/v3.1/tools/execute/GMAIL_SEND_EMAIL') return send(200, { successful: true, data: { id: 'msg_42' } });
+      if (req.url === '/api/v3.1/tools/execute/GMAIL_SEND_EMAIL') {
+        if (sendNeedsFrom && !(body && body.arguments && body.arguments.from_email)) return send(200, { successful: false, error: 'Unable to resolve the sender email address automatically. Retry GMAIL_SEND_EMAIL with the `from_email` parameter set to' });
+        return send(200, { successful: true, data: { id: 'msg_42' } });
+      }
       send(404, { error: { message: 'not stubbed' } });
     });
   });
@@ -44,6 +47,23 @@ test('the send names the sender and recipient exactly, and says whether the body
   assert.deepEqual(c.body.arguments, { recipient_email: 'lead@acme.example', subject: 'Hi', body: 'Plain text body', from_email: 'sender@gmail.com', is_html: false });
   await composioSendEmail({ ca: CA, email: EMAIL, from: 'sender@gmail.com', to: 'x@y.example', subject: 'Hi', body: '<p>Hello</p>' });
   assert.equal(calls.filter((x) => x.path.endsWith('/GMAIL_SEND_EMAIL')).at(-1).body.arguments.is_html, true);
+});
+
+test('without a known address the send omits from_email: Gmail sends as the connected account', async () => {
+  calls = [];
+  const r = await composioSendEmail({ ca: CA, email: EMAIL, to: 'lead@acme.example', subject: 'Hi', body: 'Plain' });
+  assert.equal(r.data.id, 'msg_42');
+  const a = calls.find((x) => x.path.endsWith('/GMAIL_SEND_EMAIL')).body.arguments;
+  assert.equal('from_email' in a, false);
+});
+
+test('when Composio asks for the sender, the send fails with its question, so the mailer can retry with the address', async () => {
+  sendNeedsFrom = true;
+  try {
+    await assert.rejects(composioSendEmail({ ca: CA, email: EMAIL, to: 'lead@acme.example', subject: 'Hi', body: 'Plain' }), /from_email/);
+    const r = await composioSendEmail({ ca: CA, email: EMAIL, from: 'sender@gmail.com', to: 'lead@acme.example', subject: 'Hi', body: 'Plain' });
+    assert.equal(r.data.id, 'msg_42', 'with the address it sends');
+  } finally { sendNeedsFrom = false; }
 });
 
 test('the sender address comes from the connected account, lower-cased', async () => {
