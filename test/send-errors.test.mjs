@@ -39,6 +39,7 @@ test('a Gmail precondition failure pauses instead of retrying the same rejected 
   assert.equal(v.kind, 'pause');
   assert.match(v.why, /precondition/i);
   assert.match(v.why, /Resume/);
+  assert.match(v.why, /no Gmail mailbox/, 'CONN-3.6: the owner is told what the precondition is');
   assert.equal(classifySendError(new ComposioError('Bad request', 400)).kind, 'retry', 'unrelated 400s keep the default retry behavior');
 });
 

@@ -10,7 +10,7 @@ import { classifySendError } from '../lib/outreach.js';
 import { ROOT } from './helpers.mjs';
 
 const EMAIL = 'owner@mybiz.test', CA = 'ca_123';
-let srv, base, calls = [], accountEmail = 'Sender@Gmail.com', profileEmail = '', accountUser = null, sendNeedsFrom = false;
+let srv, base, calls = [], accountEmail = 'Sender@Gmail.com', profileEmail = '', accountUser = null, sendNeedsFrom = false, profileFails = false;
 
 before(async () => {
   srv = http.createServer((req, res) => {
@@ -22,7 +22,10 @@ before(async () => {
         const acct = accountEmail ? { state: { val: { email: accountEmail } } } : { state: { val: {} } };
         return send(200, { status: 'ACTIVE', user_id: accountUser || composioUser(EMAIL), ...acct });
       }
-      if (req.url === '/api/v3.1/tools/execute/GMAIL_GET_PROFILE') return send(200, { successful: true, data: { emailAddress: profileEmail } });
+      if (req.url === '/api/v3.1/tools/execute/GMAIL_GET_PROFILE') {
+        if (profileFails) return send(200, { successful: false, data: {}, error: 'Precondition check failed.' });
+        return send(200, { successful: true, data: { emailAddress: profileEmail } });
+      }
       if (req.url === '/api/v3.1/tools/execute/GMAIL_SEND_EMAIL') {
         if (sendNeedsFrom && !(body && body.arguments && body.arguments.from_email)) return send(200, { successful: false, error: 'Unable to resolve the sender email address automatically. Retry GMAIL_SEND_EMAIL with the `from_email` parameter set to' });
         return send(200, { successful: true, data: { id: 'msg_42' } });
@@ -64,6 +67,25 @@ test('when Composio asks for the sender, the send fails with its question, so th
     const r = await composioSendEmail({ ca: CA, email: EMAIL, from: 'sender@gmail.com', to: 'lead@acme.example', subject: 'Hi', body: 'Plain' });
     assert.equal(r.data.id, 'msg_42', 'with the address it sends');
   } finally { sendNeedsFrom = false; }
+});
+
+test('a Gmail refusal of the profile (successful:false) is reported in Gmail’s words, and is recognised as "no mailbox"', async () => {
+  accountEmail = ''; profileFails = true;
+  try {
+    const r = await composioSenderAddress({ ca: CA, email: EMAIL });
+    assert.equal(r.address, '');
+    assert.deepEqual(r.tried, ['account: no email field', 'profile: Precondition check failed.']);
+    const { gmailNoMailbox, NO_MAILBOX_MSG } = await import('../lib/composio.js');
+    assert.equal(gmailNoMailbox(r.tried.join(' ')), true);
+    assert.match(NO_MAILBOX_MSG, /no Gmail mailbox/);
+    assert.match(NO_MAILBOX_MSG, /Resume/);
+  } finally { profileFails = false; accountEmail = 'Sender@Gmail.com'; }
+});
+
+test('the mailer turns a "no mailbox" profile refusal into that plain message, not "type the address"', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'lib', 'mailer.js'), 'utf8');
+  assert.match(src, /if \(!from && gmailNoMailbox\(tried\.join\(' '\)\)\) throw noMailbox\(\);/);
+  assert.match(src, /if \(gmailNoMailbox\(e\.message\)\) throw noMailbox\(\);/);
 });
 
 test('when no address is found, the result says which step failed', async () => {
