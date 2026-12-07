@@ -70,6 +70,8 @@ Not done (said plainly):
 
 New feature (not a bug fix). Branch `feat/outreach-agent`; commits OUT-1.1/1.2 (engine), 1.3 (dashboard), 1.4 (Chief), 1.6 (bounces).
 
+Follow-up fix — **OUT-1.7** (7 Dec 2026): Gmail's `Precondition check failed` / `failedPrecondition` send response now pauses the campaign with next steps instead of retrying the rejected request. Other 400 responses and ordinary transient failures keep their existing retry behavior. Regression test: `test/send-errors.test.mjs`; targeted run `node --test test/send-errors.test.mjs test/outreach.test.mjs test/composio-send.test.mjs` passed (39 tests). Full suite `npm.cmd test`: 586 tests, 575 passed, 0 failed, 11 skipped. **UNVERIFIED:** a live Gmail/Composio send; reconnect or correct the mailbox's send setup, send one test message, then Resume the campaign.
+
 | Need | What was built |
 |---|---|
 | Upload a CSV of business names + emails and send each a business email (promotional, demo request, enquiry, marketing) | `lib/outreach.js`. Owner app: new **Outreach** tab directly below CRM (CRM is unchanged). Upload → preview (valid / invalid, with reasons) → goal + "Draft with Chief" (one template with `{{business_name}}` and `{{sender_name}}`; built-in wording when no AI is available) → review 3 rendered samples → **one approval** → the agent sends row by row from the owner's own Gmail |

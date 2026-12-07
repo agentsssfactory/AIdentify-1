@@ -32,6 +32,16 @@ test('ordinary failures still retry, so a short network blip does not stop the c
   assert.equal(classifySendError(new Error('something odd happened')).kind, 'retry');
 });
 
+test('a Gmail precondition failure pauses instead of retrying the same rejected request', () => {
+  const response = '{ "error": { "code": 400, "message": "Precondition check failed.", "errors": [{"message":"Precondition check failed.","domain":"global","reason":"failedPrecondition"}] } }';
+  const e = new ComposioError('Failed to send email. Status code: 400. Response: ' + response, 400);
+  const v = classifySendError(e);
+  assert.equal(v.kind, 'pause');
+  assert.match(v.why, /precondition/i);
+  assert.match(v.why, /Resume/);
+  assert.equal(classifySendError(new ComposioError('Bad request', 400)).kind, 'retry', 'unrelated 400s keep the default retry behavior');
+});
+
 test('outreach counts only Gmail connections that can send: a popup-only Gmail never starts a campaign', async () => {
   const fs = await import('node:fs');
   const path = await import('node:path');
