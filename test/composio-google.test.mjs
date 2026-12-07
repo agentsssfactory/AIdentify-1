@@ -61,7 +61,8 @@ test('index.html: the Google apps card is shown only to Google users, in key mod
   for (const need of ['wpCnSrv.composio', 'user.google', "LS.get(wpGKey())==='1'", "WP_GOOGLE.filter(([k])=>!wpHasConn(k))"]) assert.ok(card.includes(need), 'card checks ' + need);
   assert.ok(h.includes("['gmail','Gmail'],['gcal','Calendar'],['gdrive','Drive']"), 'the three Google apps');
   assert.ok(h.includes("else if(act==='wpGoogleGo'){LS.set(wpGKey(),'o');wpCnAdd(t.dataset.k)}"), 'each button connects through the existing click-driven wpCnAdd');
-  assert.ok(h.includes("else if(act==='wpGoogleNo'){LS.set(wpGKey(),'1');wpGoogleRepaint()}"), 'Not now is remembered');
+  assert.ok(h.includes("else if(act==='wpGoogleNo'){LS.set(wpGKey(),'1');"), 'Not now is remembered in this browser');
+  assert.ok(h.includes("SYNC.api('/api/connectors/prompt',{id:'google'})"), 'and saved on the account, so it does not return on another device');
   assert.ok(h.includes('<div id="wpGoogleStrip" style="display:contents">${wpGoogleCard()}</div>'), 'the card is on the workplace welcome');
   assert.ok(h.includes('wpGoogleRepaint();') && h.indexOf('wpGoogleRepaint();') < h.indexOf('function wpCnRow'), 'it repaints after every connector refresh');
   assert.ok(!card.includes('window.open') && !card.includes('/api/connectors/start'), 'the card itself opens nothing and calls nothing');
