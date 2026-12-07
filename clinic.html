@@ -1261,7 +1261,8 @@ function updateBusinessLocationSummary(form) {
   summary.textContent = selected.join(', ') || 'Select locations';
 }
 const INTEGRATIONS = [
-  ['gmail', 'Gmail', 'Send approved follow-ups and invoices from your own mailbox.'],
+  ['gmail', 'Gmail / Google Workspace', 'Send approved follow-ups, invoices and outreach from your Google mailbox (an @gmail.com or a business address hosted by Google).'],
+  ['outlook', 'Outlook / Microsoft 365', 'Send approved follow-ups, invoices and outreach from your Microsoft mailbox (Outlook.com or a Microsoft 365 business address).'],
   ['gcal', 'Google Calendar', 'Put bookings on your calendar.'],
   ['cx:facebook', 'Facebook Page', 'Connect a Facebook Page. Personal profiles can’t be posted to by any tool (Meta’s rule). Posts are published as your Page. Facebook shows a small “Published by Composio” line only to Page admins, not to your followers; to show your own app name instead, add your own Meta app in Composio › Auth Configs › Facebook.'],
   ['cx:instagram', 'Instagram', 'Needs an Instagram Business or Creator account linked to a Facebook Page. Posts go through the official API.'],
