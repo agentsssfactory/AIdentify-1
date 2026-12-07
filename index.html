@@ -3220,7 +3220,7 @@ function wpAppsStrip(){if(!SYNC.token||!wpCnSrv)return '';const L=wpCnLive().fil
 const WP_GOOGLE=[['gmail','Gmail'],['gcal','Calendar'],['gdrive','Drive']];
 const wpGKey=()=>'as_gprompt:'+((user&&user.email)||''); // '1' = not now, 'o' = started
 function wpGoogleCard(){
-  if(!SYNC.token||!wpCnSrv||!wpCnSrv.composio||!user||!user.google||LS.get(wpGKey())==='1')return '';
+  if(!SYNC.token||!wpCnSrv||!wpCnSrv.composio||!user||!user.google||LS.get(wpGKey())==='1'||(wpCnSrv.prompts||{}).google)return ''; // "Not now" is saved on the account too, so it does not come back on another device
   const left=WP_GOOGLE.filter(([k])=>!wpHasConn(k));
   if(!left.length||(left.length<WP_GOOGLE.length&&LS.get(wpGKey())!=='o'))return '';
   return `<div class="wp-card"><div class="wp-card-h"><b>Connect your Google apps</b><span class="wp-badge">Optional</span></div><p>You signed in with Google. Let your agents use Gmail, Calendar and Drive. You approve each one on Google’s own screen, and anything your agents send still waits for your approval.</p><div class="acts l">${WP_GOOGLE.map(([k,n])=>wpHasConn(k)?`<span class="wp-added">${ic('check',14)} ${n} connected</span>`:`<button type="button" class="btn gh sm" data-act="wpGoogleGo" data-k="${k}">Connect ${n}</button>`).join('')}<button type="button" class="btn gh sm" data-act="wpGoogleNo">Not now</button></div></div>`}
@@ -3771,7 +3771,7 @@ function wpConnSideHtml(){const L=wpCnLive();if(!L.length)return '';
     return `<button type="button" class="wp-cs" data-act="wpCnSide" data-k="${esc(x.id)}" title="${esc(x.name)} · ${st==='on'?'Connected':'Signed in (preview)'}">${wpLogo(x,16,st)}<span>${esc(x.name)}</span><i class="wp-cdot ${st}"></i></button>`}).join('')}</div>`}
 function wpConnSidePaint(){const el=$('#wpConnSide');if(el)el.innerHTML=wpConnSideHtml()}
 async function wpCnLoad(){if(!SYNC.token)return;
-  try{const r=await SYNC.api('/api/connectors');wpCnSrv={on:new Map((r.items||[]).map(x=>[x.id,x])),setup:r.setup||{},composio:!!r.composio,account:!!r.account}}catch(e){wpCnSrv=wpCnSrv||{on:new Map(),setup:{}}}
+  try{const r=await SYNC.api('/api/connectors');wpCnSrv={on:new Map((r.items||[]).map(x=>[x.id,x])),setup:r.setup||{},composio:!!r.composio,account:!!r.account,prompts:r.prompts||{}}}catch(e){wpCnSrv=wpCnSrv||{on:new Map(),setup:{}}}
   if($('#wpMkBody')&&wpMk.tab==='conn')wpMkPaint();const L=$('#wpCnOv');if(L&&L.dataset.k)wpCnOpen(L.dataset.k);wpConnSidePaint();
   if(typeof wpCxWait!=='undefined'&&wpCxWait&&wpCnSrv&&wpCnSrv.on.has(wpCxWait.id))wpCnDone({type:'as-conn',ok:true,c:wpCxWait.id});
   const sp=$('#wpAppsStrip');if(sp)sp.innerHTML=wpAppsStrip();wpGoogleRepaint();const ws=$('#wpWaStrip');if(ws)ws.innerHTML=wpWaStrip();const lt=$('#wpLiveTxt');if(lt)lt.innerHTML=wpLiveTxt();
@@ -5113,7 +5113,7 @@ function wpAct(act,t,ev){
   else if(act==='wpMkTab'){wpMk.tab=t.dataset.mt==='conn'?'conn':'agents';wpMkPaint();if(wpMk.tab==='conn')wpCnLoad();const i=$('#wpMkQ');i&&i.focus({preventScroll:true})}
   else if(act==='wpCnAdd')wpCnAdd(t.dataset.k);
   else if(act==='wpGoogleGo'){LS.set(wpGKey(),'o');wpCnAdd(t.dataset.k)}
-  else if(act==='wpGoogleNo'){LS.set(wpGKey(),'1');wpGoogleRepaint()}
+  else if(act==='wpGoogleNo'){LS.set(wpGKey(),'1');if(wpCnSrv)wpCnSrv.prompts={...(wpCnSrv.prompts||{}),google:Date.now()};wpGoogleRepaint();SYNC.api('/api/connectors/prompt',{id:'google'}).catch(()=>{})}
   else if(act==='wpApps')wpAppsOpen();else if(act==='wpWa')wpWaOpen();else if(act==='wpWaStart')wpWaStart();else if(act==='wpWaOff')wpWaOff();
   else if(act==='wpApTab'){wpAp.tab=t.dataset.t;wpApLoad()}
   else if(act==='wpApCat'){wpAp.cat=t.dataset.c;wpAp.tab='all';wpApLoad();const mm=$('#apMain');mm&&mm.scrollTo({top:0})}

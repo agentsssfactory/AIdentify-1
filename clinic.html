@@ -184,6 +184,9 @@ select[aria-busy="true"] { cursor:progress; }
 .theme-sw:hover { background:var(--soft); }
 .theme-sw svg { width:19px; height:19px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
 .bot-on { min-height:100vh; }
+.channels-step { position:fixed; inset:0; z-index:35; background:rgba(0,0,0,.45); display:grid; place-items:center; padding:16px; }
+.channels-step .panel { width:min(520px,100%); max-height:90vh; overflow:auto; background:var(--card); color:var(--ink); border:1px solid var(--line); border-radius:var(--radius); padding:20px; box-shadow:var(--shadow); }
+.channels-step .draft { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
 .bot-frame { position:fixed; inset:0; width:100%; height:100%; height:100dvh; border:0; background:var(--bg); z-index:8; }
 .chief { display:flex; flex-direction:column; height:calc(100vh - 28px); height:calc(100dvh - 28px); background:transparent; overflow:hidden; }
 .chief header { padding:18px 22px; border-bottom:1px solid var(--line); }
@@ -1364,6 +1367,29 @@ function setIntegrations() {
     <p class="small">Social accounts sign in through one managed connector (Composio), the same path for Facebook, Instagram, LinkedIn and X. <button class="btn-ghost" type="button" data-act="integ-refresh">Refresh status</button></p>`;
 }
 // WhatsApp: the free QR link is the main way in. The paid official API is only for bulk marketing.
+// "Connect your channels": one optional step after the product tour. Connect or Skip, answered once per account (server: prompts.channels)
+function channelsDue() {
+  return !!(state && state.role && !state.demo && !botMode && !tourDue() && !(state.prompts || {}).channels && !(state.waqrLinked && state.gmailConnected));
+}
+async function answerChannels() {
+  try { const r = await api('/api/connectors/prompt', { id: 'channels' }); state.prompts = r.prompts || { ...(state.prompts || {}), channels: Date.now() }; }
+  catch (e) { flash('Couldn’t save that. Try again.'); render(); return false; }
+  render(); return true;
+}
+function channelsStep() {
+  const w = waq || {}, wa = !!state.waqrLinked, gm = !!state.gmailConnected;
+  const waBody = wa ? '<span class="pill approved">Connected</span>'
+    : (w.status === 'qr' && w.qr_image ? `<p class="small"><b>Scan with your business phone:</b> WhatsApp › Settings › Linked devices › Link a device.</p><img class="wa-qr" src="${esc(w.qr_image)}" alt="WhatsApp link code" width="180" height="180"><p class="small" role="status">Waiting for the scan…</p>`
+      : `<p class="small">Link the WhatsApp number your business already uses. Free, no API fees.</p><button class="btn" type="button" data-act="ch-wa">Connect with QR</button>`);
+  const gmBody = gm ? '<span class="pill approved">Connected</span>' : '<p class="small">Sends your approved emails from your own mailbox.</p><button class="btn" type="button" data-act="ch-gmail">Connect Gmail</button>';
+  return `<div class="channels-step" role="dialog" aria-modal="true" aria-labelledby="chTitle"><div class="panel">
+    <h2 id="chTitle">Connect your channels</h2>
+    <p class="small">Optional. Connect now, or skip and do it later in Settings › Integrations.</p>
+    <div class="draft"><div><b>WhatsApp (your number)</b> <span class="pill">Free · QR</span></div>${waBody}</div>
+    <div class="draft"><div><b>Gmail</b></div>${gmBody}</div>
+    <div class="row-actions"><button class="btn-ghost" type="button" data-act="ch-skip">${wa || gm ? 'Continue' : 'Skip for now'}</button></div>
+  </div></div>`;
+}
 function waCard() {
   const w = waq || {}, api = state.whatsapp || {}, lim = w.limits || { perHour: 20, perDay: 100 };
   let body;
@@ -2063,7 +2089,7 @@ function render() {
   else {
     screen = route(screen);
     const page = { dash, front, crm, outreach: outreachPage, skills: skillsPage, guide: guidePage, social, billing, approvals, settings, setup: setupView, chat: chiefPage }[screen] || dash;
-    body = `<div class="app">${side()}<main class="main" data-screen="${esc(screen)}">${creditsBar()}${page()}</main></div>${botSwitch()}${drawerHtml()}${modalHtml()}${tourHtml()}${tourAt < 0 ? chiefTip() : ''}<button class="chat-fab bot${miniOpen ? ' open' : ''}${chiefTipShown() ? ' pulse' : ''}" type="button" data-act="chief-mini" aria-expanded="${miniOpen ? 'true' : 'false'}" aria-controls="chiefMini">${ROBOT}<span>Chief</span></button>`;
+    body = `<div class="app">${side()}<main class="main" data-screen="${esc(screen)}">${creditsBar()}${page()}</main></div>${botSwitch()}${drawerHtml()}${modalHtml()}${tourHtml()}${tourAt < 0 ? chiefTip() : ''}${channelsDue() ? channelsStep() : ''}<button class="chat-fab bot${miniOpen ? ' open' : ''}${chiefTipShown() ? ' pulse' : ''}" type="button" data-act="chief-mini" aria-expanded="${miniOpen ? 'true' : 'false'}" aria-controls="chiefMini">${ROBOT}<span>Chief</span></button>`;
   }
   if (toast) body += `<div class="toast" role="status">${esc(toast)}</div>`;
   const navTop = (root.querySelector('.side') || {}).scrollTop || 0;
@@ -2205,6 +2231,19 @@ async function act(name, el) {
       if (name === 'cat-status') { const r = await api('/api/clinic/catalogue/update', { id: Number(el.dataset.id), status: el.value }); told(r, 'Status updated.'); return; }
     }
     if (name === 'tour') { const st = Number(el.dataset.step); if (!st || tourAt + st >= TOUR.length) tourEnd(); else tourAt = Math.max(0, tourAt + st); render(); return; }
+    if (name === 'ch-skip') { await answerChannels(); return; }
+    if (name === 'ch-gmail') { if (await answerChannels()) go('settings', 'integrations'); return; } // Gmail is connected from Settings, where its sign-in works
+    if (name === 'ch-wa') {
+      const r = await api('/api/channels/whatsapp-qr/start', {}); waq = r.whatsapp_qr || waq; render();
+      clearInterval(waqPoll); let n = 0;
+      waqPoll = setInterval(async () => {
+        n++;
+        if (n > 60 || !channelsDue() || !token) { clearInterval(waqPoll); return; }
+        await loadWaq(); render();
+        if (waq.linked) { clearInterval(waqPoll); await reload(); await answerChannels(); flash('WhatsApp connected.'); }
+      }, 3000);
+      return;
+    }
     if (name === 'wa-start') {
       const r = await api('/api/channels/whatsapp-qr/start', {}); waq = r.whatsapp_qr || waq; render();
       clearInterval(waqPoll); let n = 0;
