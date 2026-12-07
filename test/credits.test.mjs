@@ -18,41 +18,50 @@ test('plans: the four plans, prices and credits are exactly the ones on the pric
   assert.deepEqual(SAAS_PLANS.map((p) => p.priceInr), [0, 499, 1499, 4999]);
   assert.deepEqual(SAAS_PLANS.map((p) => p.gstInr), [0, 589, 1769, 5899]);
   assert.equal(gstPrice(499), 589); assert.equal(gstPrice(1499), 1769); assert.equal(gstPrice(4999), 5899);
-  assert.deepEqual(SAAS_PLANS.map((p) => p.credits.trial || 0), [50, 0, 0, 0]);
+  assert.deepEqual(SAAS_PLANS.map((p) => p.credits.trial || 0), [150, 0, 0, 0]);
   assert.deepEqual(SAAS_PLANS.map((p) => p.credits.monthly), [0, 500, 2500, 5000]);
   assert.equal(SAAS_PLANS.find((p) => p.id === 'agency').workspaces, 5);
   assert.equal(SAAS_PLANS.filter((p) => p.popular).map((p) => p.id).join(), 'standard');
   assert.ok(EXTRA_PACKS.length >= 2 && EXTRA_PACKS.every((k) => k.credits > 0 && k.priceInr > 0));
 });
 
-test('wallet: new accounts get a one-time 50-credit trial; debits go trial, then monthly, then extra, and never below zero', () => {
+test('wallet: new accounts get a one-time 150-credit trial; debits go trial, then monthly, then extra, and never below zero', () => {
   const w = C.newWallet(Date.UTC(2026, 11, 5, 6));
-  assert.equal(w.plan, 'free'); assert.deepEqual(C.leftOf(w), { trial: 50, monthly: 0, extra: 0, total: 50 });
-  C.debit(w, 20); assert.equal(C.leftOf(w).trial, 30);
+  assert.equal(w.plan, 'free'); assert.deepEqual(C.leftOf(w), { trial: 150, monthly: 0, extra: 0, total: 150 });
+  C.debit(w, 20); assert.equal(C.leftOf(w).trial, 130);
   C.debit(w, 1000); assert.deepEqual(C.leftOf(w), { trial: 0, monthly: 0, extra: 0, total: 0 }, 'clamped, never negative');
-  const p = C.newWallet(); p.plan = 'standard'; p.trial.used = 50; p.extra = 100; C.debit(p, 450);
+  const p = C.newWallet(); p.plan = 'standard'; p.trial.used = 150; p.extra = 100; C.debit(p, 450);
   assert.deepEqual(C.leftOf(p), { trial: 0, monthly: 50, extra: 100, total: 150 });
   C.debit(p, 80); assert.deepEqual(C.leftOf(p), { trial: 0, monthly: 0, extra: 70, total: 70 }, 'extra credits are spent last');
 });
 
+test('wallet: a free account granted the old 50-credit trial is topped up to 150 and keeps what it already used', () => {
+  const old = C.newWallet(Date.UTC(2026, 11, 5, 6)); old.trial.granted = 50; old.trial.used = 30;
+  C.settle(old, Date.UTC(2026, 11, 5, 6));
+  assert.equal(old.trial.granted, 150); assert.deepEqual(C.leftOf(old), { trial: 120, monthly: 0, extra: 0, total: 120 });
+  const paid = C.newWallet(Date.UTC(2026, 11, 5, 6)); paid.plan = 'standard'; paid.trial.granted = 50;
+  C.settle(paid, Date.UTC(2026, 11, 5, 6));
+  assert.equal(paid.trial.granted, 50, 'only free wallets are topped up');
+});
+
 test('wallet: a new month refills the allowance and the counter, but never the free trial or extra credits', () => {
-  const w = C.newWallet(Date.UTC(2026, 10, 20, 6)); w.plan = 'standard'; w.trial.used = 50; w.extra = 40;
+  const w = C.newWallet(Date.UTC(2026, 10, 20, 6)); w.plan = 'standard'; w.trial.used = 150; w.extra = 40;
   C.debit(w, 500); w.tokens = { in: 9000, out: 800, calls: 12 };
   assert.equal(C.leftOf(w).monthly, 0);
   C.settle(w, Date.UTC(2026, 11, 2, 6));
   assert.equal(w.month, '2026-12');
   assert.deepEqual(C.leftOf(w), { trial: 0, monthly: 500, extra: 40, total: 540 });
   assert.deepEqual(w.tokens, { in: 0, out: 0, calls: 0 });
-  const f = C.newWallet(Date.UTC(2026, 10, 20, 6)); C.debit(f, 50); C.settle(f, Date.UTC(2027, 2, 2, 6));
+  const f = C.newWallet(Date.UTC(2026, 10, 20, 6)); C.debit(f, 150); C.settle(f, Date.UTC(2027, 2, 2, 6));
   assert.equal(C.leftOf(f).total, 0, 'the free trial is one time: it does not come back with a new month');
 });
 
 test('wallet: the message depends on the plan: free is asked to upgrade, paid waits for the reset or buys extra credits', () => {
-  const f = C.newWallet(Date.UTC(2026, 11, 5, 6)); C.debit(f, 50);
+  const f = C.newWallet(Date.UTC(2026, 11, 5, 6)); C.debit(f, 150);
   const fv = C.view(f, Date.UTC(2026, 11, 5, 6));
   assert.equal(fv.state, 'exhausted'); assert.equal(fv.reason, 'trial_used');
   assert.match(fv.message, /free trial/i); assert.match(fv.message, /upgrade/i); assert.doesNotMatch(fv.message, /reset/i);
-  const p = C.newWallet(Date.UTC(2026, 11, 5, 6)); p.plan = 'standard'; p.trial.used = 50; C.debit(p, 500);
+  const p = C.newWallet(Date.UTC(2026, 11, 5, 6)); p.plan = 'standard'; p.trial.used = 150; C.debit(p, 500);
   const pv = C.view(p, Date.UTC(2026, 11, 5, 6));
   assert.equal(pv.state, 'exhausted'); assert.equal(pv.reason, 'month_used');
   assert.match(pv.message, /reset on 1 January/); assert.match(pv.message, /extra credits/i); assert.doesNotMatch(pv.message, /upgrade/i);
@@ -60,11 +69,11 @@ test('wallet: the message depends on the plan: free is asked to upgrade, paid wa
 });
 
 test('wallet: a warning at 80% used, a stop below one credit, and the numbers shown are whole credits', () => {
-  const w = C.newWallet(Date.UTC(2026, 11, 5, 6)); w.plan = 'standard'; w.trial.used = 50;
+  const w = C.newWallet(Date.UTC(2026, 11, 5, 6)); w.plan = 'standard'; w.trial.used = 150;
   assert.equal(C.view(w).state, 'ok');
   C.debit(w, 400); assert.equal(C.view(w).state, 'low');
   C.debit(w, 99.4); const v = C.view(w); assert.equal(v.state, 'exhausted', 'less than one credit left is a stop'); assert.equal(v.left, 0);
-  const x = C.newWallet(); C.debit(x, 12.34); assert.equal(C.view(x).left, 37); assert.equal(C.view(x).meter.of, 50);
+  const x = C.newWallet(); C.debit(x, 12.34); assert.equal(C.view(x).left, 137); assert.equal(C.view(x).meter.of, 150);
 });
 
 // ---------- through the real server ----------
@@ -89,13 +98,13 @@ async function boot(extra = {}) {
 }
 const ask = (s, token, n = 'hi') => s.api('/api/ai', { prompt: 'hello ' + n }, token);
 
-test('a new account starts on Free with 50 trial credits and a zero counter', async () => {
+test('a new account starts on Free with 150 trial credits and a zero counter', async () => {
   const { s, signup, stop } = await boot();
   try {
     const t = await signup('fresh@example.com');
     const r = await s.api('/api/credits', undefined, t);
     assert.equal(r.status, 200, JSON.stringify(r.d));
-    assert.equal(r.d.plan.id, 'free'); assert.equal(r.d.left, 50); assert.equal(r.d.trial.granted, 50);
+    assert.equal(r.d.plan.id, 'free'); assert.equal(r.d.left, 150); assert.equal(r.d.trial.granted, 150);
     assert.deepEqual(r.d.tokens, { in: 0, out: 0, calls: 0 }); assert.equal(r.d.state, 'ok');
     assert.equal(r.d.monthly, null, 'free has no monthly allowance');
     assert.deepEqual(r.d.packs.map((k) => k.id), EXTRA_PACKS.map((k) => k.id));
@@ -110,9 +119,9 @@ test('every AI call is debited from the cost the provider reports, and the token
     assert.equal((await ask(s, t)).status, 200);
     const r = (await s.api('/api/credits', undefined, t)).d;
     assert.equal(prov.calls.length, 1);
-    assert.equal(r.left, 40, '$0.01 at $0.001 a credit is 10 credits');
+    assert.equal(r.left, 140, '$0.01 at $0.001 a credit is 10 credits');
     assert.deepEqual(r.tokens, { in: 1000, out: 200, calls: 1 });
-    assert.equal(r.trial.left, 40);
+    assert.equal(r.trial.left, 140);
   } finally { await stop(); }
 });
 
@@ -120,7 +129,7 @@ test('free: when the trial is used up AI stops, asks to upgrade, never calls the
   const { s, prov, signup, stop } = await boot();
   try {
     const t = await signup('trial@example.com');
-    for (let i = 0; i < 5; i++) assert.equal((await ask(s, t, i)).status, 200, 'call ' + i);
+    for (let i = 0; i < 15; i++) assert.equal((await ask(s, t, i)).status, 200, 'call ' + i);
     const before = prov.calls.length;
     const stopped = await ask(s, t, 'six');
     assert.equal(stopped.status, 402, JSON.stringify(stopped.d));
@@ -181,7 +190,7 @@ test('staff are never debited; an owner on their own provider key is not debited
     assert.equal(saved.status, 200, JSON.stringify(saved.d));
     assert.equal((await ask(s, t)).status, 200);
     const r = (await s.api('/api/credits', undefined, t)).d;
-    assert.equal(r.left, 50); assert.deepEqual(r.tokens, { in: 0, out: 0, calls: 0 });
+    assert.equal(r.left, 150); assert.deepEqual(r.tokens, { in: 0, out: 0, calls: 0 });
   } finally { await stop(); }
 });
 
@@ -191,7 +200,7 @@ test('a burst of parallel calls can overshoot by a call but the balance never go
     const t = await signup('burst@example.com');
     const rs = await Promise.all(Array.from({ length: 12 }, (_, i) => ask(s, t, 'p' + i)));
     const ok = rs.filter((r) => r.status === 200).length;
-    assert.ok(ok >= 5 && ok <= 12, 'between the 5 the trial pays for and all 12: ' + ok);
+    assert.ok(ok >= 12 && ok <= 12, 'between the 12 the trial pays for and all 12: ' + ok);
     assert.ok(rs.every((r) => r.status === 200 || r.d.error === 'credits_exhausted'));
     const r = (await s.api('/api/credits', undefined, t)).d;
     assert.ok(r.left >= 0 && r.trial.left >= 0);
@@ -212,7 +221,7 @@ test('agency: client workspaces spend the agency owner\'s shared credits, and th
     assert.equal(login.status, 200, JSON.stringify(login.d));
     assert.equal((await ask(s, login.d.token)).status, 200);
     const o = (await s.api('/api/credits', undefined, owner)).d, c = (await s.api('/api/credits', undefined, login.d.token)).d;
-    assert.equal(o.left, 5040, 'the client\'s 10-credit call came off the owner\'s wallet (50 trial + 5,000 monthly, trial spent first)'); assert.equal(o.monthly.allowance, 5000);
+    assert.equal(o.left, 5140, 'the client\'s 10-credit call came off the owner\'s wallet (150 trial + 5,000 monthly, trial spent first)'); assert.equal(o.monthly.allowance, 5000);
     assert.equal(o.tokens.calls, 1);
     assert.equal(c.shared, true); assert.equal(c.left, o.left);
     for (let i = 2; i <= 5; i++) assert.equal((await s.api('/api/agency/clients', { email: `client-${i}@example.com`, name: 'Client ' + i, password: PW }, owner)).status, 200, 'workspace ' + i);
@@ -226,7 +235,7 @@ test('with no real server key and no CREDITS_ENFORCE nothing is counted (the pla
   try {
     const t = (await s.api('/api/auth/signup', { email: 'off@example.com', name: 'O', password: PW })).d.token;
     const r = await s.api('/api/credits', undefined, t);
-    assert.equal(r.status, 200); assert.equal(r.d.enforced, false); assert.equal(r.d.left, 50);
+    assert.equal(r.status, 200); assert.equal(r.d.enforced, false); assert.equal(r.d.left, 150);
   } finally { await s.stop(); }
 });
 
