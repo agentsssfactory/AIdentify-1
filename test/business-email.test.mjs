@@ -75,13 +75,16 @@ test('a business mailbox is saved sealed, and emails go out from that address th
 test('with Gmail and a business mailbox both connected, the owner\'s "Send from" choice decides', async () => {
   const st = memStore();
   await connect(st, { user: 'sales@acme.example', pass: 'pw', host: '127.0.0.1', port: String(smtp.port) });
+  assert.equal(st.raw.get(mailFromKey(OWNER)), 'smtp', 'connecting a business mailbox chooses it');
   const all = JSON.parse(st.raw.get('as_conn:' + OWNER)); all.gmail = { at: 1, acct: 'me@gmail.com', via: 'smtp', t: 'x' };
   st.raw.set('as_conn:' + OWNER, JSON.stringify(all));
   assert.equal(await mailSenderId(st, OWNER), 'smtp', 'default: the business mailbox');
   await st.put(mailFromKey(OWNER), 'gmail');
   assert.equal(await mailSenderId(st, OWNER), 'gmail');
   await st.put(mailFromKey(OWNER), 'outlook');
-  assert.equal(await mailSenderId(st, OWNER), 'smtp', 'a choice that is not connected falls back to the default');
+  assert.equal(await mailSenderId(st, OWNER), 'gmail', 'a choice that is not connected falls back to the default order (Gmail first)');
+  await st.put(mailFromKey(OWNER), null);
+  assert.equal(await mailSenderId(st, OWNER), 'gmail', 'with no choice an existing Gmail keeps sending');
 });
 
 test('the connections list shows the business address but never the password or server login', async () => {

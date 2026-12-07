@@ -1673,7 +1673,7 @@ root.addEventListener('click', async (e) => {
 });
 root.addEventListener('change', async (e) => {
   const t = e.target; if (!t || !t.matches || !t.matches('[data-out-mailfrom]')) return;
-  try { const r = await api('/api/outreach/mail-from', { id: t.value }); OUT.status = { ...(OUT.status || {}), mailbox: r.mailbox }; flash('Outreach emails now go out from ' + (r.mailbox.acct || r.mailbox.name) + '.'); } catch (x) { flash(x.message); }
+  try { const r = await api('/api/outreach/mail-from', { id: t.value }); OUT.status = { ...(OUT.status || {}), mailbox: r.mailbox }; flash('New campaigns and approved emails now go out from ' + (r.mailbox.acct || r.mailbox.name) + '. Campaigns already approved keep their mailbox.'); } catch (x) { flash(x.message); }
   render();
 });
 root.addEventListener('input', (e) => {

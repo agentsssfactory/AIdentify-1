@@ -53,8 +53,8 @@ test('a business mailbox alone runs a campaign: approval names it, and every ema
 test('with two mailboxes, "Send from" picks which one sends; an unconnected choice is refused', async () => {
   ok(await srv.api('/api/connectors/key', { c: 'gmail', fields: { user: 'me@gmail.com', pass: 'abcdabcdabcdabcd' } }, tok));
   let s = await status();
-  assert.deepEqual(s.mailboxes.map((m) => m.id), ['smtp', 'gmail']);
-  assert.equal(s.mailbox.id, 'smtp', 'the business mailbox stays the default');
+  assert.deepEqual(s.mailboxes.map((m) => m.id).sort(), ['gmail', 'smtp']);
+  assert.equal(s.mailbox.id, 'smtp', 'the business mailbox the owner connected stays the choice');
   const r = ok(await srv.api('/api/outreach/mail-from', { id: 'gmail' }, tok));
   assert.equal(r.mailbox.acct, 'me@gmail.com');
   s = await status(); assert.equal(s.mailbox.id, 'gmail');
@@ -90,4 +90,21 @@ test('the Outreach screen names the mailbox and offers "Send from"', async () =>
   assert.match(html, /api\('\/api\/outreach\/mail-from'/);
   assert.doesNotMatch(html, /will go out from your Gmail/);
   for (const m of html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g)) assert.doesNotThrow(() => new vm.Script(m[1]));
+});
+
+test('an approved campaign keeps the mailbox it was approved for, even after another mailbox is connected and chosen', async () => {
+  const t3 = (await srv.api('/api/auth/signup', { email: 'gm-owner@acme.example', name: 'Owner', password: PW })).d.token;
+  ok(await srv.api('/api/connectors/key', { c: 'gmail', fields: { user: 'gm-owner@gmail.com', pass: 'abcdabcdabcdabcd' } }, t3));
+  const c = ok(await srv.api('/api/outreach/campaigns', { name: 'Gmail only', goal: 'demo', csv: 'Company,Email\nFour Ltd,four@buyer.example\nFive Ltd,five@buyer.example', ...TPL }, t3));
+  const ap = ok(await srv.api(`/api/outreach/campaigns/${c.id}/submit`, {}, t3)).approval;
+  assert.match(ap.summary, /from gm-owner@gmail\.com/);
+  ok(await srv.api('/api/agents/approval', { id: ap.id, decision: 'approve' }, t3));
+  // after approval the owner connects a business mailbox (which becomes the choice for new sends)
+  ok(await srv.api('/api/connectors/key', { c: 'smtp', fields: { user: 'sales@gm-owner.example', pass: 'pw', host: '127.0.0.1', port: String(smtp.port) } }, t3));
+  assert.equal((await status(t3)).mailbox.id, 'smtp');
+  const before = smtp.mails.length;
+  await tick();
+  const sent = smtp.mails.slice(before).filter((m) => /buyer\.example/.test(m.to[0]) && /four|five/.test(m.to[0]));
+  assert.equal(sent.length, 2);
+  for (const m of sent) assert.match(m.from, /gm-owner@gmail\.com/, 'still from the approved Gmail');
 });

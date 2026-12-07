@@ -746,3 +746,25 @@ Decisions: only the JSON template is saved (no knowledge documents of any kind),
 - The plan numbers (20 / 200 / 1,000 / 2,500 leads, 10 searches a day) are proposals. They live in one place: `lib/pricing.js` (`leads`) and the `LEADSRC_*` environment variables.
 - The legal fit of cold outreach in the target markets (India DPDP, GDPR/PECR, CAN-SPAM). The tab carries a plain notice; it is not legal advice.
 - `LEADSRC_STUB` must never be set on a production server (it is ignored unless the mock AI is on).
+
+## MAIL-1..3: Outreach and approved emails from any business mailbox (branch fix/outreach-precondition)
+
+Before: outreach and every approved email could send only from Gmail (`as_conn` id `gmail`); the app-password path used one
+server-wide SMTP host (default smtp.gmail.com). A Google account without a Gmail mailbox, a Microsoft 365 address or a Zoho /
+GoDaddy / Hostinger / company mailbox could not send.
+
+| ID | What | Status | Proof |
+|---|---|---|---|
+| MAIL-1 | **Business email (any provider)** in Settings › Integrations: address, password or app password, SMTP server, port 465/587. “Find settings” fills the server from the domain or its MX record (Google, Microsoft 365, Zoho .com/.in, GoDaddy, Hostinger, Titan, Yahoo); any other provider is typed. The login is checked on that server before saving; the password is stored sealed and never returned. Server names that resolve to private/loopback addresses are refused, again at send time (TLS still checked against the name). Bounces are read back over IMAP for known providers only. | DONE | `test/business-email.test.mjs` (8): presets and MX, private-address refusal, bad port/email, wrong password (fake 535), sealed row, From = business address, page form + script parse |
+| MAIL-2 | **Outlook / Microsoft 365**: Composio developer-key connection sends with the Outlook send tool, whose slug and argument names are read from Composio’s schema; an own Microsoft app sends with Graph `sendMail`. A Microsoft account with no mailbox (`MailboxNotEnabledForRESTAPI`) pauses with a plain reason. Listed in Settings › Integrations. | DONE | `test/outlook-send.test.mjs` (4) against a local Composio stub |
+| MAIL-3 | Outreach, Chief’s `send_email` and approved drafts accept any connected mailbox. Several connected: **Send from** picker in Outreach (`POST /api/outreach/mail-from`, connected mailboxes only). Gmail stays the default for existing accounts; connecting Business email chooses it. **Each campaign records the mailbox named in its approval and always sends from it**; if that mailbox is gone, the campaign pauses. Wording says “your email”, not Gmail. | DONE | `test/outreach-mailbox.test.mjs` (6) incl. the approved-mailbox pin (fails without it) |
+| MAIL-3 | A paused **WhatsApp** campaign could not be resumed without Gmail connected | FIXED | same file |
+| MAIL-3 | A business mailbox at an unknown provider is never read through the server-wide Gmail IMAP host (its password would have gone to Google) | FIXED | guard in `imapRecent` |
+
+**UNVERIFIED (a human must run):**
+- A real business mailbox: connect a Zoho, GoDaddy, Hostinger or company mailbox under Business email, run a 1-row campaign to yourself, check the From line and the Sent folder. Some providers need SMTP turned on or an app password first.
+- Microsoft 365 by SMTP needs “Authenticated SMTP” allowed by the tenant admin; otherwise connect Outlook instead.
+- The live Composio Outlook tool: slug and argument names are read from the schema, but only the stub has been called. Connect Outlook with the developer key and send one email.
+- Graph `sendMail` through an own Microsoft app (`MICROSOFT_CLIENT_ID/SECRET`, scope Mail.Send).
+- MX detection against real DNS (tests inject the MX answer).
+- Bounce read-back over IMAP for a non-Gmail provider.
