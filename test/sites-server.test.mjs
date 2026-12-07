@@ -30,15 +30,21 @@ function fakeVercel() {
   return { srv, calls };
 }
 
-async function boot(extra = {}) {
+const ADMIN = 'sites-admin@example.com';
+// plan: the owner's plan after signup ('standard' by default, so publishing works; null keeps the free trial)
+async function boot(extra = {}, { plan = 'standard' } = {}) {
   const mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), 'site-media-')); // pictures made during a test go here, never into the real data/ folder
   const v = fakeVercel(); await new Promise((r) => v.srv.listen(0, '127.0.0.1', r));
-  const s = await startServer({ ...BASE_ENV, VERCEL_API_BASE: 'http://127.0.0.1:' + v.srv.address().port, VERCEL_TOKEN: 'test-token', DATA_DIR: mediaDir, ...extra });
+  const s = await startServer({ ...BASE_ENV, VERCEL_API_BASE: 'http://127.0.0.1:' + v.srv.address().port, VERCEL_TOKEN: 'test-token', DATA_DIR: mediaDir, ADMIN_EMAIL: ADMIN, ADMIN_PASSWORD: PW, ...extra });
   const email = 'owner@example.com';
   const tok = (await s.api('/api/auth/signup', { email, name: 'Dr Rao', password: PW })).d.token;
   const prof = await s.api('/api/clinic/profile', { biz: 'Smile Dental', city: 'Hyderabad', services: 'Check-up, Braces', prices: '₹500', audience: 'Families', offer: 'Free first visit', phone: '9876543210', contactEmail: 'hello@smile.example', address: 'Plot 12, Madhapur' }, tok);
   assert.equal(prof.status, 200, JSON.stringify(prof.d));
   assert.equal((await s.api('/api/clinic/role', { role: 'dental' }, tok)).status, 200);
+  if (plan) { // publishing is a paid feature: give the owner a paid plan through the staff grant
+    const admin = (await s.api('/api/auth/login', { email: ADMIN, password: PW })).d.token;
+    assert.equal((await s.api('/api/credits/grant', { email, plan }, admin)).status, 200, 'paid plan granted');
+  }
   const chat = (message, body = {}) => s.api('/api/workplace/chat', { message, ...body }, tok);
   const build = (patch = {}, say = 'make a web page for my business') => chat(`${say} [[mock:build_site ${JSON.stringify({ ...CONTENT, ...patch })}]]`);
   const pending = async () => (await s.api('/api/agents/approvals?status=pending', undefined, tok)).d.items.filter((a) => a.kind === 'site_deploy');
@@ -194,6 +200,27 @@ test('guardrails: kill switch, missing token, daily limit', async () => {
     assert.equal(r2.d.approval.status, 'failed'); assert.match(r2.d.approval.result, /limit/i);
     assert.equal(cap.v.calls.length, 1);
   } finally { await cap.stop(); }
+});
+
+test('free plan: Chief builds and previews the page, but publishing waits for a paid plan; Vercel is never called on Free', async () => {
+  const t = await boot({ CREDITS_ENFORCE: '1' }, { plan: null }); // billing on, owner stays on the free trial
+  try {
+    const r = await t.build();
+    const a = (r.d.approvals || []).find((x) => x.kind === 'site_deploy');
+    assert.ok(a, 'the preview card is still made on Free: ' + JSON.stringify(r.d).slice(0, 300));
+    assert.equal(a.canPublish, false); assert.equal(a.planLocked, true);
+    const no = await t.decide(a.id, 'approve');
+    assert.equal(no.d.approval.status, 'failed', JSON.stringify(no.d));
+    assert.match(no.d.approval.result, /paid plans/i);
+    assert.equal(t.v.calls.length, 0, 'Vercel is not called for a Free account');
+    // upgrading lets the next page go live
+    const admin = (await t.s.api('/api/auth/login', { email: ADMIN, password: PW })).d.token;
+    assert.equal((await t.s.api('/api/credits/grant', { email: t.email, plan: 'standard' }, admin)).status, 200);
+    const b = (await t.build({ headline: 'A calmer headline for the clinic' })).d.approvals.find((x) => x.kind === 'site_deploy');
+    assert.equal(b.planLocked, false);
+    assert.equal((await t.decide(b.id, 'approve')).d.approval.status, 'done');
+    assert.equal(t.v.calls.length, 1, 'published once the owner is on a paid plan');
+  } finally { await t.stop(); }
 });
 
 test('customers cannot write site rows or approvals, and a site approval cannot be edited', async () => {
