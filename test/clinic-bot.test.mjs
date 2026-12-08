@@ -51,7 +51,7 @@ test('chat is the default and Bot Mode opens the main workplace', () => {
   assert.match(workplace, /id="wpBotHistory"/);
   assert.match(workplace, /body\.bot-mode \.wp\.side-open \.wp-side\{transform:none\}/);
   assert.match(workplace, /classList\.toggle\('bot-mode',!!botMode\)/);
-  assert.match(workplace, /const theme=\(\)=>ST\.get\('as_theme'\)\|\|'dark'/);
+  assert.match(workplace, /const theme=\(\)=>ST\.get\('as_theme'\)\|\|'light'/);
   assert.match(workplace, /window\.addEventListener\('storage',e=>\{if\(e\.key==='as_theme'\)applyTheme\(\)\}\)/);
   assert.match(workplace, /e\.source!==parent[^;]*e\.data\.action!=='new-chat'\)return;wpStartNewChat\(\)/);
   assert.match(clinic, /aria-label="Chief"/);

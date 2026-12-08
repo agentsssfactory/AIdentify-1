@@ -1,9 +1,10 @@
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>AIdentify</title>
+<script>try{const t=localStorage.getItem('as_theme');document.documentElement.dataset.theme=(t==='light'||t==='dark')?t:'light'}catch(e){document.documentElement.dataset.theme='light'}</script>
 <script>if(/[?&]bot=1(&|$)/.test(location.search))document.documentElement.classList.add('bot-boot')</script>
 <style>
 input[type=password]::-ms-reveal, input[type=password]::-ms-clear { display:none; width:0; height:0; }
@@ -12,15 +13,15 @@ html.bot-boot body>*{visibility:hidden!important}html.bot-boot body::before{cont
 </head>
 <body>
 
-<link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Inter:wght@400;500;600&display=swap" onload="this.onload=null;this.rel='stylesheet'"><noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Inter:wght@400;500;600&display=swap"></noscript>
+<link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Inter:wght@400;500;600&display=swap" onload="this.onload=null;this.rel='stylesheet'"><noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Inter:wght@400;500;600&display=swap"></noscript>
 <style>
-:root{--ink:#f5f5f5;--mute:#a1a1aa;--mute2:#71717a;--line:rgba(255,255,255,.08);--bg:#0a0a0a;--soft:#141414;--accent:#f5f5f5;--green:#4ade80;--gt:#86efac;--bd:rgba(255,255,255,.12);--page:#000;--navy:#e4e4e7;--dis:#52525b;--err:#f87171;--amber:#fbbf24;--dark:#f5f5f5;--link:#e4e4e7;--pv:rgba(255,255,255,.06);
+:root{--ink:#f5f5f5;--mute:#a1a1aa;--mute2:#71717a;--line:rgba(255,255,255,.08);--bg:#101013;--soft:#17171b;--accent:#f5f5f5;--green:#4ade80;--gt:#86efac;--bd:rgba(255,255,255,.12);--page:#09090b;--navy:#e4e4e7;--dis:#52525b;--err:#f87171;--amber:#fbbf24;--dark:#f5f5f5;--link:#e4e4e7;--pv:rgba(255,255,255,.06);
 --v:rgba(255,255,255,.05);--vc:#e4e4e7;--b:rgba(255,255,255,.05);--bc:#e4e4e7;--i:rgba(255,255,255,.05);--ic:#e4e4e7;--t:rgba(255,255,255,.05);--tc:#e4e4e7;--g:rgba(74,222,128,.14);--gr:rgba(255,255,255,.06);
---logo-blue:#a3a0ff;
---serif:'Geist','Inter',system-ui,sans-serif;--sans:'Geist','Inter',system-ui,sans-serif;
+--logo-blue:#9b87ff;
+--serif:'Plus Jakarta Sans','Inter',system-ui,sans-serif;--sans:'Plus Jakarta Sans','Inter',system-ui,sans-serif;
 color-scheme:dark;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
 :root[data-theme="light"]{--ink:#0a0a0a;--mute:#52525b;--mute2:#71717a;--line:#e7e7e7;--bg:#fff;--soft:#f4f4f5;--accent:#0a0a0a;--green:#16a34a;--gt:#15803d;--bd:#e4e4e7;--page:#fafafa;--navy:#18181b;--dis:#a1a1aa;--err:#dc2626;--amber:#d97706;--dark:#0a0a0a;--link:#18181b;--pv:#f4f4f5;
---v:#f4f4f5;--vc:#18181b;--b:#f4f4f5;--bc:#18181b;--i:#f4f4f5;--ic:#18181b;--t:#f4f4f5;--tc:#18181b;--g:#ecfdf3;--gr:#f4f4f5;--logo-blue:#2f2a86;color-scheme:light}
+--v:#f4f4f5;--vc:#18181b;--b:#f4f4f5;--bc:#18181b;--i:#f4f4f5;--ic:#18181b;--t:#f4f4f5;--tc:#18181b;--g:#ecfdf3;--gr:#f4f4f5;--logo-blue:#5b4be8;color-scheme:light}
 html{scroll-padding-top:env(safe-area-inset-top,0px)}
 *{box-sizing:border-box}
 body{margin:0;font-family:var(--sans);color:var(--ink);background:var(--page);-webkit-font-smoothing:antialiased}
@@ -886,6 +887,30 @@ html[data-brand="1"] .btn.dk,html[data-brand="1"] .go,html[data-brand="1"] .ms-a
   .side{background:var(--page)!important;border-bottom:1px solid var(--line)}
   .nav-i.on{box-shadow:none!important}
 }
+/* UI-5: Composio-style restyle, same scale as the owner app (clinic-theme.css). Fonts come from --sans / --serif. */
+body{font-size:13.5px;line-height:1.5}
+h1,h2,h3,.greet h1,.hero h1,.wp-hello h3,.stat b,.price,.kpi b{letter-spacing:-.02em;font-weight:600}
+h2{font-size:20px}
+.hero h1{font-size:34px;line-height:1.12}
+.greet h1{font-size:28px}
+.sub{font-size:14.5px;margin:10px 0 24px}
+.ni{height:56px}
+.brand{font-size:17px}.brand-logo{width:28px;height:28px}
+.tab{font-size:13.5px;font-weight:500}
+.btn{font-size:13.5px;padding:8px 14px;border-radius:8px;font-weight:550}
+.chip{font-size:12.5px;padding:7px 14px}
+.stat b,.kpi b{font-size:22px}
+.price{font-size:20px}
+.wp-hello h3{font-size:22px}
+.wp{border-radius:12px;border-color:var(--line)}
+.ask,.wp-comp{border-radius:14px}
+.prompt{height:48px;border-radius:12px}
+.nav-i{border-radius:8px}
+.pop{border-radius:10px;box-shadow:0 12px 32px -8px rgba(0,0,0,.25)}
+.wp-txt,.wp-comp textarea,.prompt input{font-size:13.5px}
+.ms-card{border-radius:16px;padding:32px 28px}
+.ms-in{border-radius:8px}
+.ms-act .btn{border-radius:8px}
 </style>
 
 <script>document.body.classList.add("locked")</script>
@@ -2157,7 +2182,7 @@ function downloadModal(id){
 function cancelReq(id){loadReqs();const r=reqs.find(x=>x.id===id);if(!r||!['pending','approved'].includes(r.status))return;okd('Cancel this request?',()=>{loadReqs();const q=reqs.find(x=>x.id===id);if(!q)return;q.status='cancelled';saveReqs();say('Request cancelled');renderStatic();refresh()},'Cancel request')}
 
 /* ---------- settings ---------- */
-const theme=()=>ST.get('as_theme')||'dark';
+const theme=()=>ST.get('as_theme')||'light';
 function applyTheme(){const t=theme(),h=document.documentElement;if(t==='light'||t==='dark')h.dataset.theme=t;else delete h.dataset.theme}
 function setTheme(v){ST.set('as_theme',v);applyTheme();renderTab()}
 window.addEventListener('storage',e=>{if(e.key==='as_theme')applyTheme()});
