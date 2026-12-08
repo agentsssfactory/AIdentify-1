@@ -2,7 +2,7 @@
 
 ## INBOX — Social Inbox and lead capture (CRM › Inbox)
 
-Branch `feat/social-inbox` (stacked on `ui/composio-restyle`). One issue ID per commit: INBOX-1 … INBOX-8. Channels in this release:
+Branch `devlopment` (82 commits ahead of `main`, so merging it carries the earlier work too). One issue ID per commit: INBOX-1 … INBOX-8. Channels in this release:
 Facebook / Instagram / X **comments and mentions** (read by `lib/engage.js`) and **WhatsApp by QR**. Leads live in the clinic pipeline
 (`as_clinic.leads`). Nothing is copied: `lib/inbox.js` is a read-side view; the only new data is `c.inbox` (per-thread meta, settings, a capped audit trail).
 
