@@ -296,7 +296,17 @@ Verified:
 - Not included: custom domains, hand-editing a live site, images or a logo on the page, analytics.
 - Environment note: `npm run check` shows 169/170 here because `install.sh` cannot be syntax-checked without a Linux shell (WSL has no distro); it is unrelated to this change.
 
-## CHIEF-1.1 — Chief stays on business and app topics
+## CHIEF-2 — Chief no longer answers `bad_prompt  Try again`
+
+| Problem | Cause | Fix |
+|---|---|---|
+| Every Chief message, even “what all can u do for me”, showed the red code `bad_prompt`. A message with a CSV attached did the same | When the tool-using run fails, `/api/workplace/chat` falls back to a plain answer. That prompt (business text up to 16,000 + up to 16 sources × 1,400 + history + the owner's message, up to 40,000) went to `ai()` with the 12,000 character limit, which rejects with `bad_prompt`. The page showed the bare code | `fitWpPrompt` (`lib/backend.js`) trims sources, then the app text, then history until the prompt fits. A long message (a pasted CSV) goes through the long limit (40,000) whole, and is cut only beyond that. `bad_prompt` now carries a readable message |
+
+Verified: `node --test test/chief-bad-prompt.test.mjs` — 5 passed. The integration test failed before the change with `{"error":"bad_prompt"}`.
+
+**UNVERIFIED — a human must run these.**
+- The reason the tool-using run failed in the first place (the server log line `Orchestrator failed, answering without tools: …`). This change makes the fallback work; it does not fix that failure. Send me that line.
+- A real model's answer to a long CSV (needs a live AI key). Chief still pastes the whole attached file into the message; it does not import the CSV into Outreach.
 
 | Problem | Cause | Fix |
 |---|---|---|
