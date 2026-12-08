@@ -26,7 +26,7 @@ test('a "Price?" comment is one conversation waiting on us, with the drafted rep
   assert.equal(t.waitingMs, 5 * 60e3);
   assert.equal(t.pendingDraft.text, 'Thanks Ravi, we will DM the details.');
   assert.equal(t.leadId, 3); assert.equal(t.category, 'warm');
-  assert.deepEqual(v.summary, { total: 1, waitingOnUs: 1, waitingOnCustomer: 0, closed: 0, byIntent: {}, oldestWaitingAt: iso(0) });
+  assert.deepEqual(v.summary, { total: 1, waitingOnUs: 1, waitingOnCustomer: 0, closed: 0, byIntent: {}, oldestWaitingAt: iso(0), overdue: 0, slaMinutes: 60 });
 });
 
 test('after our reply is sent the conversation waits on the customer; a new comment puts it back on us', () => {
