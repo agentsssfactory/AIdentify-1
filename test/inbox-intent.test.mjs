@@ -145,6 +145,7 @@ test('X comments: a price question becomes a lead; spam is skipped; a complaint 
     const st = await fetch(s.base + '/api/connectors/start', { method: 'POST', headers: H, body: JSON.stringify({ c: 'cx:twitter' }) });
     const au = new URL((await st.json()).url), cookie = (st.headers.get('set-cookie') || '').split(';')[0];
     assert.match(await (await fetch(s.base + '/api/connectors/callback?code=abc&state=' + encodeURIComponent(au.searchParams.get('state')), { headers: { cookie } })).text(), /Connected/);
+    assert.equal((await req(s, 'POST', '/api/clinic/catalogue/import', { csv: 'Teeth whitening, Cosmetic dentistry, 6000\nBraces, Orthodontics, 45000' }, tok)).status, 200);
     assert.equal((await req(s, 'POST', '/api/clinic/engage/settings', { auto: { thanks: true, leads: true } }, tok)).status, 200);
     const ck = await req(s, 'POST', '/api/clinic/engage/check', {}, tok);
     assert.equal(ck.status, 200, JSON.stringify(ck.d)); assert.equal(ck.d.found, 5);
@@ -167,5 +168,10 @@ test('X comments: a price question becomes a lead; spam is skipped; a complaint 
     assert.equal(th('@mad').intent, 'complaint'); assert.equal(th('@mad').state, 'waiting_on_us');
     assert.equal(th('@bot').state, 'closed'); assert.equal(th('@asha').state, 'waiting_on_customer');
     assert.equal(ix.summary.byIntent.complaint, 1);
+    // INBOX-4: the buying question carries the private answer from the catalogue; nobody else gets one
+    const ans = th('@ravi').answer;
+    assert.match(ans.text, /Teeth whitening \(Cosmetic dentistry\): ₹6,000/); assert.doesNotMatch(ans.text, /45,000/); assert.equal(ans.grounded, true); assert.equal(ans.handoff, false); assert.deepEqual(ans.used.length, 1);
+    assert.doesNotMatch(price.draft, /₹|\brs\.?\s?\d|6,?000/i, 'the public comment reply never states a price');
+    for (const h of ['@mad', '@bot', '@asha', '@neel']) assert.equal(th(h).answer, null, h);
   } finally { await s.stop(); srv.close(); }
 });
