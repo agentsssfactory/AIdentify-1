@@ -315,7 +315,7 @@ test('Chief can report on outreach (read-only) and has no tool that sends it', a
   assert.equal(r.status, 200, JSON.stringify(r.d));
   const call = llm.calls.filter((c) => c.user.includes('[[outreach]]')).pop();
   assert.ok(call.tools.includes('outreach_status'));
-  assert.ok(!call.tools.some((n) => /outreach/.test(n) && n !== 'outreach_status'), 'only the read-only tool');
+  assert.ok(!call.tools.some((n) => /outreach/.test(n) && !['outreach_status', 'outreach_rows'].includes(n)), 'only the read-only tools (status, and ACT-14 rows with the reason for each)');
   const toolMsg = [...call.messages].reverse().find((m) => m.role === 'tool');
   assert.match(JSON.stringify(toolMsg.content), /Spring push”: done. 3 sent, 0 pending, 0 invalid of 3 rows/);
 });
