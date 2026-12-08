@@ -158,6 +158,10 @@ test('X comments: a price question becomes a lead; spam is skipped; a complaint 
     assert.match(mad.draft, /Sorry to hear this/); assert.doesNotMatch(mad.draft, /price|discount|refund/i, 'no promises written for a complaint');
     assert.equal(plain.intent, 'other'); assert.equal(plain.lead, false);
     assert.deepEqual(cl.enquiries.filter((e) => e.source === 'Comments').map((e) => e.social.author), ['@ravi'], 'only the buying question became an enquiry');
+    assert.equal(cl.flow.leads.length, 1); // INBOX-3: the lead says what was asked, and is already warm
+    assert.equal(cl.flow.leads[0].intent, 'price'); assert.equal(cl.flow.leads[0].category, 'warm');
+    assert.match(cl.flow.leads[0].history[0].text, /^Asked about price on X: “@brightsmile how much for whitening/);
+    assert.equal(cl.enquiries.find((e) => e.social).ask, undefined);
     const ix = cl.inbox, th = (h) => ix.threads.find((t) => t.handle === h);
     assert.equal(th('@ravi').intent, 'price'); assert.equal(th('@ravi').state, 'waiting_on_customer');
     assert.equal(th('@mad').intent, 'complaint'); assert.equal(th('@mad').state, 'waiting_on_us');
