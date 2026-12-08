@@ -1,5 +1,40 @@
 # Fix report — v2.15.12 (30 Nov 2026), earlier versions below
 
+## INBOX — Social Inbox and lead capture (CRM › Inbox)
+
+Branch `feat/social-inbox` (stacked on `ui/composio-restyle`). One issue ID per commit: INBOX-1 … INBOX-8. Channels in this release:
+Facebook / Instagram / X **comments and mentions** (read by `lib/engage.js`) and **WhatsApp by QR**. Leads live in the clinic pipeline
+(`as_clinic.leads`). Nothing is copied: `lib/inbox.js` is a read-side view; the only new data is `c.inbox` (per-thread meta, settings, a capped audit trail).
+
+| ID | What | Proof |
+|---|---|---|
+| INBOX-1 | One conversation list over comments, mentions and WhatsApp: waiting on us / on the customer / closed, linked lead, Close / Reopen (`POST /api/clinic/inbox/close`) | `test/inbox.test.mjs` |
+| INBOX-2 | Intent (price, booking, info, complaint, spam, thanks, opt-out): free rules first, one cheap-tier model call only when the rules cannot tell (`lib/intent.js`); spam is skipped, a complaint gets a plain draft and is never auto-sent | `test/inbox-intent.test.mjs` |
+| INBOX-3 | A price / booking / details ask becomes a qualified lead once, with the reason on the lead and a score bump (`recordAsk` in `lib/flow.js`) | `test/inbox-leads.test.mjs` |
+| INBOX-4 | The answer is built only from approved facts: available catalogue rows with a price, saved FAQs, profile phone / address. No match asks a question, nothing to quote is a hand-off; an optional strong-tier rewording is kept only if it adds no amount, number or link (`lib/inbox-reply.js`) | `test/inbox-reply.test.mjs` |
+| INBOX-5 | WhatsApp replies to a known contact wait in the existing approval queue (one per person, none for opted-out); every draft / approve / decline / send / skip / auto-send is audited with who did it | `test/inbox-send.test.mjs` |
+| INBOX-6 | Overdue limit (default 1 h, 15 min to 72 h, `POST /api/clinic/inbox/settings`); a buyer who got our answer and is silent for 24 h gets one nudge a day (max 3) for approval; line in the brief | `test/inbox-followup.test.mjs` |
+| INBOX-7 | Inbox tab inside CRM, same layout for every industry, customer text escaped | `test/inbox-ui.test.mjs` (includes a real-browser run) |
+| INBOX-8 | Chief answers inbox questions from the records with no model call, and has `inbox_list`, `inbox_thread` (read-only) and `inbox_draft_reply` (queues for approval, never sends, not subject to "allow" rules) | `test/inbox-chief.test.mjs` |
+
+Each new test file fails without its commit's code and passes with it (checked by stashing the `lib/` or page changes). Full `npm test`
+at INBOX-8: 655 tests, 644 pass, 0 fail, 11 skipped. Also fixed on the way: MAIL-1.1 (`SMTP_ALLOW_PRIVATE` was missing from the `.env.example` allowlist).
+
+Rules kept: nothing leaves the business without approval (rule 7), WhatsApp customer sends only after approval (rule 9), no `data/` or `.env` touched.
+
+**Behaviour changes on purpose:** spam is skipped and never becomes a lead; a complaint is never auto-sent; thanks / spam / STOP no longer wait on the owner;
+a WhatsApp-only account is now registered for the 15-minute check; the Chief brief gains a line only when something is overdue.
+**Not done on purpose:** a third unanswered nudge does not move the lead to nurture (the lead workflow in `lib/flow.js` is untouched); WhatsApp has no auto-send.
+
+**UNVERIFIED (a human must run):**
+- Real Facebook / Instagram comment reading and replying (needs a connected Page / account through Composio), and real X mentions with a live app. Tests use a stand-in X server and mocked models.
+- A real WhatsApp QR send of an approved reply, and a real inbound message from a phone.
+- The quality of a live model's wording, and the cheap-tier classifier on real, messy messages (tests use scripted answers).
+- The Inbox tab on a phone-size screen and in Safari / Firefox (the browser test ran in Chrome at desktop size).
+- A walk-through with a real account: customer comments "Price?" → lead appears → answer shows in CRM › Inbox → approve → audit entry.
+
+**Out of scope for release 1:** Instagram / Facebook **DMs** and Meta webhooks (need a Meta app, app review, a connected Page, signature checks; the 24 hour window and one private reply per comment must be checked against Meta's current rules), Email, SMS, Telegram, Slack and WhatsApp Cloud in the Inbox (release 2).
+
 ## TEN-1 — Pooled multi-tenancy: tenant_id + PostgreSQL Row-Level Security, fail-closed
 
 Branch `feat/tenant-isolation`. Commits TEN-1.1 … TEN-1.7. How it works: `docs/DATABASE.md`.

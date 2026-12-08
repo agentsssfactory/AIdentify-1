@@ -196,10 +196,24 @@ This is not the Meta Cloud API. It uses a QR scan (Baileys) and is **off** unles
 
 `CHANNELS_MOCK=on` together with `AI_MOCK=on` lets tests link a number and post an inbound message without a real WhatsApp connection. That route does not exist unless both switches are on, and it still requires `WHATSAPP_QR=on`.
 
+## Social Inbox (CRM › Inbox)
+
+One list of customer conversations in the owner app: comments and mentions on Facebook, Instagram and X, and WhatsApp messages from the linked QR number.
+It reads what the app already collects (`lib/engage.js`, `lib/wa-triage.js`); it does not copy messages. It is separate from the **Inbox page** described earlier in this file (the agency workspace: WhatsApp Cloud, SMS and email threads), which is unchanged.
+
+- **What each message wants** is decided by rules first (no cost), and by one small-model call only when the rules cannot tell. Spam is skipped; a complaint is never auto-sent.
+- **A price, booking or details question** becomes a lead (once per person) and gets an answer built only from what the owner approved: catalogue prices, saved FAQ answers, profile phone and address. If nothing approved can be quoted, it says so and the owner writes the reply. A model may reword the answer, but the wording is dropped if it adds an amount, a number or a link that was not in the answer.
+- **Replies wait for the owner.** A WhatsApp reply goes into Approvals (one per person; none for people who opted out). Approving it sends it from the business's own number. Public comment replies use the existing Send / Skip, and the existing opt-in auto rules still apply to them.
+- **Overdue and follow-ups.** A conversation waiting on the owner longer than the limit (Inbox tab, default 1 hour) is flagged and counted in the daily brief. A WhatsApp buyer who got an answer and stays silent for 24 hours gets one polite follow-up a day, at most 3, each one waiting for approval.
+- **Chief** answers "who is waiting for a reply?", "any price questions?" and similar from the records with no model call, and can queue a reply for approval. It cannot send one.
+- **Audit.** Draft, approve, decline, send, skip, follow-up and who let it go out (owner, assistant, automatic rule) are listed under each conversation and kept in `c.inbox.audit` (newest 200).
+
+Not in this release: Instagram / Facebook direct messages (they need a Meta app and review), and email, SMS, Telegram, Slack and WhatsApp Cloud conversations.
+
 ## What this is not
 
 - Not a per-message charge for Telegram or Slack. Meta and SMS fees are still yours.
-- WhatsApp QR is not an official WhatsApp product, and it is not a customer inbox.
+- WhatsApp QR is not an official WhatsApp product. Its messages show in CRM › Inbox in the owner app, not on the agency Inbox page.
 - Not Embedded Signup, and not a DLT registration. You bring the sender and the template id.
 - Not Meta’s official 24 hour API. The window is the last inbound message we stored.
 - Not a separate database, and not LangGraph. The front desk decision is rules. The model can only raise caution.
