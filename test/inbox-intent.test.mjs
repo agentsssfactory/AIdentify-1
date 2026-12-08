@@ -2,9 +2,8 @@
 // cannot place; spam and complaints never become leads and never get an automatic reply.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import http from 'node:http';
 import { startServer } from './helpers.mjs';
-import { mockLLM } from './mocks.mjs';
+import { mockLLM, fakeXApi } from './mocks.mjs';
 import { byRules, needsModel, classify, isLead, isThanks, LEAD_RE } from '../lib/intent.js';
 import * as EG from '../lib/engage.js';
 import * as IX from '../lib/inbox.js';
@@ -118,23 +117,9 @@ test('WhatsApp (QR): the rules fill the inbox for free; a real question is class
   } finally { await s.stop(); }
 });
 
-function fakeX(mentions) {
-  let served = false;
-  return http.createServer(async (rq, res) => {
-    const chunks = []; for await (const c of rq) chunks.push(c);
-    const u = new URL(rq.url, 'http://localhost'), send = (code, j) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(j)); };
-    if (u.pathname === '/2/oauth2/token') return send(200, { access_token: 'xat', refresh_token: 'xrt', expires_in: 7200, token_type: 'bearer' });
-    if (u.pathname === '/2/users/me') return send(200, { data: { id: '42', username: 'brightsmile', name: 'Bright Smile' } });
-    if (u.pathname === '/2/users/42/mentions') { if (served) return send(200, { meta: { result_count: 0 } }); served = true; return send(200, { data: mentions.map((m, i) => ({ id: String(900 + i), text: m[1], author_id: String(7 + i) })), includes: { users: mentions.map((m, i) => ({ id: String(7 + i), username: m[0], name: m[0] })) } }); }
-    if (u.pathname === '/2/tweets') return send(201, { data: { id: '5000', text: 'x' } });
-    send(404, { error: { message: 'no route ' + u.pathname } });
-  });
-}
-
 test('X comments: a price question becomes a lead; spam is skipped; a complaint is a safe draft that is never sent by an auto rule', { timeout: 120000 }, async () => {
-  const srv = fakeX([['ravi', '@brightsmile how much for whitening? call me 98765 43210'], ['asha', 'Thanks, great post!'], ['bot', 'DM me for collab, buy followers cheap'], ['mad', 'This is a scam, I want a refund'], ['neel', 'Lovely smile']]);
-  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
-  const base = 'http://127.0.0.1:' + srv.address().port;
+  const x = await fakeXApi([['ravi', '@brightsmile how much for whitening? call me 98765 43210'], ['asha', 'Thanks, great post!'], ['bot', 'DM me for collab, buy followers cheap'], ['mad', 'This is a scam, I want a refund'], ['neel', 'Lovely smile']]);
+  const base = x.base;
   const s = await startServer({ RATE_LIMIT: 'off', AI_PROVIDER: 'mock', AI_MOCK: 'on', SAMPLE_DATA: 'off', X_CLIENT_ID: 'xcid', X_CLIENT_SECRET: 'xsec', X_API_BASE: base, X_AUTH_URL: 'https://x.example/i/oauth2/authorize' });
   try {
     const tok = (await req(s, 'POST', '/api/auth/signup', { email: 'x-intent@example.com', name: 'Owner', password: PW })).d.token;
@@ -173,5 +158,5 @@ test('X comments: a price question becomes a lead; spam is skipped; a complaint 
     assert.match(ans.text, /Teeth whitening \(Cosmetic dentistry\): ₹6,000/); assert.doesNotMatch(ans.text, /45,000/); assert.equal(ans.grounded, true); assert.equal(ans.handoff, false); assert.deepEqual(ans.used.length, 1);
     assert.doesNotMatch(price.draft, /₹|\brs\.?\s?\d|6,?000/i, 'the public comment reply never states a price');
     for (const h of ['@mad', '@bot', '@asha', '@neel']) assert.equal(th(h).answer, null, h);
-  } finally { await s.stop(); srv.close(); }
+  } finally { await s.stop(); await x.close(); }
 });

@@ -65,3 +65,25 @@ export async function fakeSMTP() {
   const port = await listen(srv);
   return { port, mails, state, close: () => new Promise((r) => srv.close(r)) };
 }
+
+// A stand-in for the X API (OAuth token, /users/me, mentions served once, posting). `mentions` = [[handle, text], ...].
+// Returns { base, tweets, close }: point X_API_BASE at `base`; `tweets` records every post (replies carry reply.in_reply_to_tweet_id).
+export async function fakeXApi(mentions) {
+  let served = false;
+  const tweets = [];
+  const srv = http.createServer(async (rq, res) => {
+    const raw = await body(rq);
+    const u = new URL(rq.url, 'http://localhost'), send = (code, j) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(j)); };
+    if (u.pathname === '/2/oauth2/token') return send(200, { access_token: 'xat', refresh_token: 'xrt', expires_in: 7200, token_type: 'bearer' });
+    if (u.pathname === '/2/users/me') return send(200, { data: { id: '42', username: 'brightsmile', name: 'Bright Smile' } });
+    if (u.pathname === '/2/users/42/mentions') {
+      if (served) return send(200, { meta: { result_count: 0 } });
+      served = true;
+      return send(200, { data: mentions.map((m, i) => ({ id: String(900 + i), text: m[1], author_id: String(7 + i) })), includes: { users: mentions.map((m, i) => ({ id: String(7 + i), username: m[0], name: m[0] })) } });
+    }
+    if (u.pathname === '/2/tweets') { let j = {}; try { j = JSON.parse(raw || '{}'); } catch { /* not json */ } tweets.push(j); return send(201, { data: { id: String(5000 + tweets.length), text: j.text || '' } }); }
+    send(404, { error: { message: 'no route ' + u.pathname } });
+  });
+  const port = await listen(srv);
+  return { base: 'http://127.0.0.1:' + port, tweets, close: () => new Promise((r) => srv.close(r)) };
+}
