@@ -664,7 +664,7 @@ async function api(path, body) {
   if (!r.ok) { const e = new Error(d.message || 'That did not work.'); e.fields = d.fields || null; e.code = d.error || ''; e.existing = d.existing || null; throw e; }
   return d;
 }
-function flash(m) { toast = m; setTimeout(() => { if (toast === m) { toast = ''; const t = root.querySelector('.toast'); if (t) t.remove(); } }, 4000); }
+function flash(m, long) { toast = m; setTimeout(() => { if (toast === m) { toast = ''; const t = root.querySelector('.toast'); if (t) t.remove(); } }, long ? 10000 : 4000); } // long: a reason the owner must be able to read (a send that did not go out)
 function go(s, tab) { s = route(s); if (tab && tabs[s] !== undefined) tabs[s] = tab; const moved = s !== screen; screen = s; showAdd = ''; modal = null; drawer = null; err = ''; setView(s); if (moved) { try { history.pushState({ screen: s, tab: tabs[s] || '' }, '', homePath()); } catch (e) {} } render(); }
 function pname(id) { const p = (state.patients || []).find((x) => x.id === id); return p ? p.name : 'Unknown'; }
 function wanted() { const h = viewHint(); return SCREENS.includes(h) && !(h === 'visit' && state && !state.visitKit) ? h : 'dash'; }
@@ -1319,6 +1319,7 @@ function modalHtml() {
     title = 'Message to ' + (who ? who.name : '');
     body = !who ? '<p>That person is not on file.</p>' : `<form class="stack" data-act="msg-draft" novalidate>${L ? `<input type="hidden" name="leadId" value="${L.id}">` : ''}${E ? `<input type="hidden" name="enquiryId" value="${E.id}">` : ''}${Pp ? `<input type="hidden" name="patientId" value="${Pp.id}">` : ''}
       <p class="small">To ${esc(who.name)} · ${esc(who.phone || who.email || '')}. Edit the words; it waits in Approvals and goes out only when you approve it.</p>
+      <p class="small">${state.waqrLinked ? '<span class="pill approved">WhatsApp connected</span> Approving sends this from your own number. Nothing opens on your phone.' : '<span class="pill pending">WhatsApp not connected</span> Approving cannot send it. <button class="linkbtn" type="button" data-act="go" data-screen="settings" data-tab="integrations">Connect WhatsApp</button> (free, scan a QR code) first.'}</p>
       <label>Message<textarea name="text" rows="5" maxlength="1000">${esc(text)}</textarea></label>
       <div class="err" data-modal-err></div>
       <div class="row-actions"><button class="btn" type="submit">Save draft for approval</button><button class="btn-ghost" type="button" data-act="modal-close">Cancel</button></div></form>`;
@@ -1328,7 +1329,7 @@ function modalHtml() {
     body = !i ? '<p>That invoice is not on file.</p>' : !pd ? '<p class="small">Preparing the QR code…</p>' : `<div class="pay-box">
       <p><b>${inr(i.total)}</b> from ${esc(pname(i.patientId))}${pd.upiId ? ' · to UPI ID <b>' + esc(pd.upiId) + '</b>' : ''}</p>
       ${pd.qr ? `<img class="pay-qr" src="${pd.qr}" alt="UPI QR code for ${esc(i.number)}" width="220" height="220"><p class="small">The customer scans this with Google Pay, PhonePe, Paytm or any UPI app. The amount and invoice number are filled in.</p>` : '<p class="notice">Add your UPI ID in Settings › Business profile (or on this invoice with Edit) to get a UPI QR code.</p>'}
-      <div class="row-actions">${pd.upi ? `<a class="btn" href="${esc(pd.upi)}">Open in UPI app</a><button class="btn-ghost" type="button" data-act="copy" data-text="${esc(pd.upi)}">Copy UPI link</button>` : ''}${pd.link ? `<a class="btn-ghost" href="${esc(pd.link)}" target="_blank" rel="noopener">Open payment link</a><button class="btn-ghost" type="button" data-act="copy" data-text="${esc(pd.link)}">Copy payment link</button>` : ''}${pd.wa ? `<a class="btn-ghost" href="${esc(pd.wa)}" target="_blank" rel="noopener">Send on WhatsApp</a>` : ''}</div>
+      <div class="row-actions">${pd.upi ? `<a class="btn" href="${esc(pd.upi)}">Open in UPI app</a><button class="btn-ghost" type="button" data-act="copy" data-text="${esc(pd.upi)}">Copy UPI link</button>` : ''}${pd.link ? `<a class="btn-ghost" href="${esc(pd.link)}" target="_blank" rel="noopener">Open payment link</a><button class="btn-ghost" type="button" data-act="copy" data-text="${esc(pd.link)}">Copy payment link</button>` : ''}${pd.wa ? `<button class="btn-ghost" type="button" data-act="remind-inv" data-id="${i.id}">Queue on WhatsApp for approval</button>` : ''}</div>
       <p class="small">“Open in UPI app” works on a phone. On a computer, show the QR code or send the link. AIdentify never takes the money: it goes straight to your UPI ID${pd.link ? ' or Razorpay' : ''}.</p></div>
       <div class="row-actions"><button class="btn-ghost" type="button" data-act="modal-close">Close</button></div>`;
   }
@@ -2135,7 +2136,7 @@ function draftCard(d) {
     <p>${esc(d.body)}</p>
     ${destLine(d)}
     ${d.waStatus?`<p class="small">WhatsApp ${esc(d.waStatus)}${d.waProvider?' · '+esc(d.waProvider):''}.</p>`:''}
-    ${(link || (d.dest && d.dest.email)) && d.status !== 'rejected' ? `<p class="small">Send it yourself: ${link?`<a class="link" href="${esc(link)}" target="_blank" rel="noopener">WhatsApp link</a>`:''}${link && d.dest && d.dest.email ? ' · ' : ''}${d.dest && d.dest.email ? `<a class="link" href="mailto:${esc(d.dest.email)}?subject=${encodeURIComponent((d.title || 'A message').replace(/ for .*$/, '') + ' from ' + (state.biz || ''))}&body=${encodeURIComponent(d.body)}">Email link</a>` : ''}</p>` : ''}
+    ${(link || (d.dest && d.dest.email)) && d.status !== 'rejected' && d.delivery && d.delivery.status === 'manual' ? `<p class="small">The app could not send this. Backup, send it yourself: ${link?`<a class="link" href="${esc(link)}" target="_blank" rel="noopener">WhatsApp link</a>`:''}${link && d.dest && d.dest.email ? ' · ' : ''}${d.dest && d.dest.email ? `<a class="link" href="mailto:${esc(d.dest.email)}?subject=${encodeURIComponent((d.title || 'A message').replace(/ for .*$/, '') + ' from ' + (state.biz || ''))}&body=${encodeURIComponent(d.body)}">Email link</a>` : ''}</p>` : ''}
     ${d.status==='pending'?`<form data-act="edit-draft"><input type="hidden" name="id" value="${d.id}"><textarea name="body" rows="3">${esc(d.body)}</textarea><div class="row-actions" style="margin-top:8px"><button class="btn-ghost" type="submit">Save edit</button><button class="btn" type="button" data-act="decide" data-id="${esc(d.approvalId)}" data-decision="approve">Approve</button><button class="btn-danger" type="button" data-act="decide" data-id="${esc(d.approvalId)}" data-decision="reject">Reject</button></div></form>`:''}
     ${d.result?`<p class="small">${esc(d.result)}</p>`:''}
   </article>`;
@@ -2775,7 +2776,9 @@ async function act(name, el) {
     else if (name === 'decide') {
       const r = await api('/api/clinic/decide', { id:el.dataset.id, decision:el.dataset.decision });
       const result = (r.approval && r.approval.result) || '';
-      flash(el.dataset.decision==='reject' ? 'Rejected. Nothing was sent.' : (/Sent on WhatsApp|Not sent/.test(result) ? result : 'Approved.'));
+      const approved = el.dataset.decision !== 'reject';
+      // WA-2: say what really happened (sent, or why it was not), never a bare "Approved."
+      flash(!approved ? 'Rejected. Nothing was sent.' : (result || 'Approved.'), approved && /Nothing was sent|Not sent/.test(result));
     }
     else if (name === 'form-done') { await api('/api/clinic/checklist', { id: 'form' }); flash('Booking form marked as connected.'); }
     else if (name === 'sync-eka') {

@@ -157,7 +157,7 @@ test('dental team: seeded numbers, CRUD, approvals, import, form, and chat', asy
     assert.equal(rem.status, 200, JSON.stringify(rem.d));
     assert.equal(rem.d.draft.status, 'pending');
     assert.match(rem.d.draft.waLink, /^https:\/\/wa\.me\/919000000001\?text=/);
-    assert.match(rem.d.draft.body, /does not send/i);
+    assert.doesNotMatch(rem.d.draft.body, /does not send/i, 'the customer is never told that the app does not send'); // WA-3
     assert.match(rem.d.draft.body, /Send window 09:00/);
     assert.match(rem.d.draft.body, /Quiet hours/);
     assert.equal((await s.api('/api/clinic/appointments/delete', { id: ap.d.appointment.id }, token)).status, 200);
@@ -219,7 +219,7 @@ test('dental team: seeded numbers, CRUD, approvals, import, form, and chat', asy
     assert.match(Buffer.from(await pdf.arrayBuffer()).toString('latin1'), /^%PDF-1.4/);
     const remind = await s.api('/api/clinic/invoices/remind', { id: made.d.invoice.id }, token);
     assert.match(remind.d.draft.waLink, /^https:\/\/wa\.me\//);
-    assert.match(remind.d.draft.body, /Email draft/);
+    assert.doesNotMatch(remind.d.draft.body, /Email draft|does not send/i, 'the customer reads only the reminder'); // WA-3
     assert.match(remind.d.draft.body, /Payment link: upi:\/\/pay\?/);
     assert.equal((await s.api('/api/clinic/invoices/update', { id: made.d.invoice.id, status: 'paid' }, token)).status, 200);
     const paid = await s.api('/api/clinic', undefined, token);
