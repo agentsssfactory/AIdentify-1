@@ -36,6 +36,7 @@ debited from the cost OpenRouter reports (`usage.cost`), else a $3 / $15 per mil
 - **Nothing is paid inside the app yet.** "Request Standard / Premium / Agency" and "extra credits" save a request (`as_creq:<email>`); an admin sees
   them at `GET /api/credits/requests` and activates them with `POST /api/credits/grant {email, plan?, add?}`. Extra-credit packs (250 for ₹299, 1,000 for
   ₹999, 3,000 for ₹2,499) are proposed prices in `lib/pricing.js` `EXTRA_PACKS`.
+- **Company test accounts:** `COMPLIMENTARY_EMAILS` (server env, comma list) makes those accounts read as Agency (5,000 credits a month, 2,500 leads, 5 workspaces, site publishing) with the normal allowance, not unlimited. Register the account yourself right after setting it: signup does not verify email ownership.
 - **Opening the owner app costs nothing:** the Chief workplace used to write each agent's knowledge base with the AI at first sign-in (5 calls per new
   account). That seed now uses the no-AI starter base.
 - **Tune it:** `CREDIT_USD` (smaller = stingier), `IMAGE_COST_USD`, and the everyday model (`OPENROUTER_MODEL`). On a Sonnet-class model ($3/$15 per million) one

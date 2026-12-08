@@ -803,3 +803,13 @@ GoDaddy / Hostinger / company mailbox could not send.
 - Graph `sendMail` through an own Microsoft app (`MICROSOFT_CLIENT_ID/SECRET`, scope Mail.Send).
 - MX detection against real DNS (tests inject the MX answer).
 - Bounce read-back over IMAP for a non-Gmail provider.
+
+## PLAN-2.1: company test account on the Agency plan
+
+| Item | What changed | Status |
+|---|---|---|
+| A company account (agentsssfactory@gmail.com) must test the app end to end as a paid customer | `COMPLIMENTARY_EMAILS` (server env, comma list). `lib/credits.js` `applyComplimentary` makes a listed owner's wallet read as Agency in `readWallet` and `mutate`; `workspaceCap` returns the Agency cap. Normal Agency allowance, not unlimited. Staff can still add extra credits with `POST /api/credits/grant`. | DONE |
+
+Verified: `node --test test/credits.test.mjs test/env-example.test.mjs`: 26 pass, 0 fail. The 3 new `complimentary` tests **fail on the old `lib/credits.js` (0 of 3)** and pass after.
+
+**UNVERIFIED** (a human must run): set `COMPLIMENTARY_EMAILS=agentsssfactory@gmail.com` in each deployed environment, restart, register that account yourself straight away (signup does not verify email ownership, so an unregistered listed address could be claimed by a stranger), then confirm "Plan & credits" shows Agency. Paid features that need live credentials (Vercel token for publishing, Meta/Google/LinkedIn, WhatsApp) still need those credentials.

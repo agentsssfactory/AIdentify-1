@@ -263,3 +263,47 @@ test('opening the owner app must not spend credits: the background knowledge-bas
   assert.match(h, /if\(auto\)\{text=''\}\s*else if\(SYNC\.token\)\{const r=await SYNC\.api\('\/api\/agents\/kb\/generate'/, 'auto never reaches kb/generate');
   assert.match(h, /setTimeout\(\(\)=>kbBuild\(a\),0\);log\(a\.kind,a\.name\+' created'/, 'an agent the owner creates still gets an AI-written base');
 });
+
+// ---------- PLAN-2.1: COMPLIMENTARY_EMAILS (company test accounts carry the Agency plan) ----------
+test('complimentary: the list is trimmed, lower-cased, tolerant of blanks, and unset means nobody', async () => {
+  const was = process.env.COMPLIMENTARY_EMAILS;
+  try {
+    delete process.env.COMPLIMENTARY_EMAILS;
+    assert.deepEqual(C.complimentaryEmails(), []); assert.equal(C.isComplimentary('a@example.com'), false);
+    process.env.COMPLIMENTARY_EMAILS = ' Team@Example.com , ,other@example.com,';
+    assert.deepEqual(C.complimentaryEmails(), ['team@example.com', 'other@example.com']);
+    assert.equal(C.isComplimentary('TEAM@example.com'), true); assert.equal(C.isComplimentary('someone@example.com'), false);
+    assert.equal(C.isComplimentary(''), false);
+    const none = { get: async () => null };
+    assert.equal(await C.workspaceCap(none, 'team@example.com'), 5, 'a listed account gets the Agency workspace cap');
+    assert.equal(await C.workspaceCap(none, 'someone@example.com'), null);
+  } finally { if (was === undefined) delete process.env.COMPLIMENTARY_EMAILS; else process.env.COMPLIMENTARY_EMAILS = was; }
+});
+
+test('complimentary: a listed account signs up as a normal customer and reads as Agency; others stay Free', async () => {
+  const { s, signup, stop } = await boot({ COMPLIMENTARY_EMAILS: ' Team@Example.com ,x@example.com' });
+  try {
+    const t = await signup('team@example.com'), f = await signup('plain@example.com');
+    const r = (await s.api('/api/credits', undefined, t)).d;
+    assert.equal(r.plan.id, 'agency'); assert.equal(r.monthly.allowance, 5000);
+    assert.ok(r.left >= 5000, 'the Agency allowance is available');
+    const free = (await s.api('/api/credits', undefined, f)).d;
+    assert.equal(free.plan.id, 'free'); assert.equal(free.left, 150); assert.equal(free.monthly, null);
+  } finally { await stop(); }
+});
+
+test('complimentary: the allowance is normal, not unlimited: spending past it stops with credits_exhausted', async () => {
+  const { s, prov, signup, stop } = await boot({ COMPLIMENTARY_EMAILS: 'team@example.com' });
+  try {
+    const t = await signup('team@example.com');
+    prov.setCost(10); // 10,000 credits in one call: more than the 150 trial + 5,000 month
+    assert.equal((await ask(s, t)).status, 200);
+    const stopped = await ask(s, t, 'again');
+    assert.equal(stopped.status, 402, JSON.stringify(stopped.d)); assert.equal(stopped.d.error, 'credits_exhausted');
+    const r = (await s.api('/api/credits', undefined, t)).d;
+    assert.equal(r.plan.id, 'agency'); assert.equal(r.reason, 'month_used');
+    assert.equal((await s.api('/api/credits/grant', { email: 'team@example.com', add: 250 }, (await s.api('/api/auth/login', { email: ADMIN, password: PW })).d.token)).status, 200, 'staff can still add extra credits');
+    prov.setCost(0.01);
+    assert.equal((await ask(s, t, 'after')).status, 200, 'extra credits let it run again');
+  } finally { await stop(); }
+});
