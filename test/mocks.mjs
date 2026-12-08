@@ -16,7 +16,7 @@ export async function mockLLM(script) {
     const j = JSON.parse(raw || '{}');
     const msgs = j.messages || [];
     const text = (m) => (typeof m.content === 'string' ? m.content : Array.isArray(m.content) ? m.content.map((c) => c.text || '').join('') : '');
-    const info = { system: msgs.filter((m) => m.role === 'system').map(text).join('\n'), user: text([...msgs].reverse().find((m) => m.role === 'user') || {}),
+    const info = { model: j.model || '', system: msgs.filter((m) => m.role === 'system').map(text).join('\n'), user: text([...msgs].reverse().find((m) => m.role === 'user') || {}),
       auth: String(req.headers.authorization || ''), path: req.url, messages: msgs, tools: (j.tools || []).map((t) => t.function?.name || t.name), lastIsTool: msgs.length > 0 && msgs[msgs.length - 1].role === 'tool' };
     calls.push(info);
     const out = script(info) || { text: 'OK.' };
