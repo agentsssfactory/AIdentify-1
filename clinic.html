@@ -1689,25 +1689,50 @@ function crm() {
   if (tabs.crm === 'inbox') return `<h1>CRM</h1>${bar}${inboxPage()}`;
   return crmContacts(bar);
 }
+// ---- ACT-16: the CRM shows what happened with each person: messaged or not (and why), replied, commented. The server
+// builds the words (lib/customer-activity.js, the same ones Chief uses); this page only lists them. ----
+const ACT = { loaded: false, loading: false, at: 0, rows: {}, extra: [], filter: '' };
+const ACT_FILTERS = [['', 'Everyone'], ['sent', 'Messaged'], ['never', 'Not messaged yet'], ['replied', 'Replied'], ['commented', 'Commented on a post'], ['notsent', 'Not sent or failed'], ['optout', 'Opted out']];
+async function actLoad() {
+  if (ACT.loading || (ACT.loaded && Date.now() - ACT.at < 15000)) return;
+  ACT.loading = true;
+  try { const r = await api('/api/clinic/activity?view=crm'); ACT.rows = Object.fromEntries((r.rows || []).map((x) => [x.ref, x])); ACT.extra = r.extra || []; }
+  catch (e) { /* the list still works without it */ }
+  finally { ACT.loading = false; ACT.loaded = true; ACT.at = Date.now(); if (screen === 'crm' && tabs.crm !== 'inbox') render(); }
+}
+const actHas = (a, f) => !f || (f === 'never' ? !(a && a.counts && a.counts.sent) && !(a && a.optOut) : !a ? false : f === 'sent' ? a.counts.sent > 0 : f === 'replied' ? a.counts.replied > 0 : f === 'commented' ? a.counts.comments > 0 : f === 'notsent' ? (a.counts.skipped + a.counts.failed) > 0 : f === 'optout' ? !!a.optOut : true);
+const actPill = (a) => {
+  if (!ACT.loaded) return '<span class="small">…</span>';
+  const s = (a && a.state) || { state: 'never', label: 'Not contacted yet' };
+  const cls = { sent: 'approved', replied: 'approved', commented: 'booked', never: 'pending', skipped: 'rejected', failed: 'rejected', optout: 'rejected' }[s.state] || 'pending';
+  const last = a ? Math.max((a.lastOut || {}).at || 0, (a.lastIn || {}).at || 0, (a.lastSkip || {}).at || 0, (a.lastComment || {}).at || 0) : 0;
+  return `<span class="pill ${cls}">${esc(s.label)}</span>${last ? `<div class="small">${esc(when(new Date(last).toISOString()))}</div>` : ''}`;
+};
+const actList = (a) => (a && a.recent && a.recent.length ? `<p class="small"><b>Activity</b></p>${a.recent.map((e) => `<p class="small">${esc(e.text)}</p>`).join('')}` : '<p class="small"><b>Activity:</b> nothing sent to, or received from, this person yet.</p>');
 function crmContacts(bar) {
+  actLoad();
   const q = crmQ.trim().toLowerCase();
-  const all = crmRows(), rows = all.filter((r) => !q || (r.name + ' ' + r.phone + ' ' + r.email + ' ' + r.type).toLowerCase().includes(q));
+  const all = crmRows(), rows = all.filter((r) => (!q || (r.name + ' ' + r.phone + ' ' + r.email + ' ' + r.type).toLowerCase().includes(q)) && (!ACT.filter || actHas(ACT.rows[r.key], ACT.filter)));
   const hist = (r) => {
-    if (!r.person) return `<p class="small">Enquiry: “${esc(r.message || '')}” · ${esc(r.status || '')}</p>`;
+    if (!r.person) return `${actList(ACT.rows[r.key])}<p class="small">Enquiry: “${esc(r.message || '')}” · ${esc(r.status || '')}</p>`;
     const ap = (state.appointments || []).filter((a) => a.patientId === r.id), inv = (state.invoices || []).filter((i) => i.patientId === r.id);
     const paid = inv.filter((i) => i.state === 'paid').reduce((s, i) => s + Number(i.total || 0), 0), due = inv.filter((i) => i.state !== 'paid').reduce((s, i) => s + Number(i.total || 0), 0);
-    return `<p class="small"><b>${ap.length}</b> ${esc(visitWord())}${ap.length === 1 ? '' : 's'} · <b>${inv.length}</b> invoice${inv.length === 1 ? '' : 's'} · paid ${inr(paid)} · due ${inr(due)}</p>
+    return `${actList(ACT.rows[r.key])}<p class="small"><b>${ap.length}</b> ${esc(visitWord())}${ap.length === 1 ? '' : 's'} · <b>${inv.length}</b> invoice${inv.length === 1 ? '' : 's'} · paid ${inr(paid)} · due ${inr(due)}</p>
       ${ap.slice(0, 5).map((a) => `<p class="small">${esc(when(a.at))} · ${esc(a.service)} · ${esc(a.status)}</p>`).join('')}
       ${inv.slice(0, 5).map((i) => `<p class="small">${esc(i.number)} · ${inr(i.total)} · ${esc(i.state)}</p>`).join('')}
       <div class="row-actions"><button class="btn" type="button" data-act="modal" data-kind="appointment" data-patient="${r.id}">${esc(bookAct())}</button><button class="btn-ghost" type="button" data-act="recall" data-id="${r.id}">Draft follow-up</button><button class="btn-ghost" type="button" data-act="review" data-id="${r.id}">Ask for review</button></div>`;
   };
-  return `<h1>CRM</h1><p class="sub">Every ${esc(Lb().whoSingular || 'customer')} and lead of ${esc(state.biz || 'your business')} in one place: contact details, ${esc(visitWord())}s, invoices and what they owe. Front Desk, Billing and WhatsApp all write here.</p>${bar}
-    <div class="primary-row"><button class="btn big" type="button" data-act="modal" data-kind="enquiry">+ New enquiry</button><button class="btn big" type="button" data-act="modal" data-kind="appointment" data-new="1">+ New ${esc(Lb().whoSingular || 'customer')}</button></div>
+  const canPick = (r) => String(r.phone || '').replace(/\D/g, '').length >= 10 && !(ACT.rows[r.key] && ACT.rows[r.key].optOut);
+  const extra = ACT.extra.filter((x) => (!q || (x.name + ' ' + x.handle + ' ' + x.phone + ' ' + x.email).toLowerCase().includes(q)) && (!ACT.filter || actHas(x, ACT.filter)));
+  return `<h1>CRM</h1><p class="sub">Every ${esc(Lb().whoSingular || 'customer')} and lead of ${esc(state.biz || 'your business')} in one place: contact details, ${esc(visitWord())}s, invoices, and what happened with each person: who you messaged, who you did not, who replied, who commented. Front Desk, Billing, Outreach and WhatsApp all write here.</p>${bar}
+    <div class="primary-row"><button class="btn big" type="button" data-act="modal" data-kind="enquiry">+ New enquiry</button><button class="btn big" type="button" data-act="modal" data-kind="appointment" data-new="1">+ New ${esc(Lb().whoSingular || 'customer')}</button><button class="btn-ghost big" type="button" data-act="crm-bulk" title="Tick people in the list first">Message ticked people</button></div>
     <label class="crm-search">Search<input data-crm-q value="${esc(crmQ)}" placeholder="Name, phone or email" autocomplete="off"></label>
+    <label class="crm-search">Show<select data-crm-filter>${ACT_FILTERS.map(([v, l]) => `<option value="${v}" ${ACT.filter === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
     <p class="small">${rows.length} of ${all.length} contacts</p>
-    <div class="scroll"><table><thead><tr><th>Name</th><th>Type</th><th>Source</th><th>Last activity</th></tr></thead><tbody>
-      ${rows.slice(0, 50).map((r) => `<tr><td><details><summary><b>${esc(r.name)}</b>${r.demo ? ' <span class="pill">SAMPLE</span>' : ''}<div class="small">${esc(r.phone)}${r.email ? ' · ' + esc(r.email) : ''}</div></summary>${hist(r)}</details></td><td>${pill(r.type === 'Lead' ? 'new' : 'booked').replace(/>[^<>]*</, '>' + esc(r.type) + '<')}</td><td>${esc(r.source)}</td><td>${esc(when(r.last))}</td></tr>`).join('') || `<tr><td colspan="4">${all.length ? 'Nobody matches that search.' : 'No contacts yet. Add your first enquiry, or import a CSV in Settings › Privacy & data.'}</td></tr>`}
-    </tbody></table></div>${rows.length > 50 ? '<p class="small">Showing the first 50. Search to narrow the list.</p>' : ''}`;
+    <div class="scroll"><table><thead><tr><th></th><th>Name</th><th>Type</th><th>What happened</th><th>Source</th></tr></thead><tbody>
+      ${rows.slice(0, 50).map((r) => `<tr><td>${canPick(r) ? `<input type="checkbox" data-crm-pick="${esc(r.key)}" aria-label="Tick ${esc(r.name)}">` : ''}</td><td><details><summary><b>${esc(r.name)}</b>${r.demo ? ' <span class="pill">SAMPLE</span>' : ''}<div class="small">${esc(r.phone)}${r.email ? ' · ' + esc(r.email) : ''}</div></summary>${hist(r)}</details></td><td>${pill(r.type === 'Lead' ? 'new' : 'booked').replace(/>[^<>]*</, '>' + esc(r.type) + '<')}</td><td>${actPill(ACT.rows[r.key])}</td><td>${esc(r.source)}</td></tr>`).join('')}
+    </tbody></table></div>${rows.length > 50 ? '<p class="small">Showing the first 50. Search to narrow the list.</p>' : ''}
+    ${extra.length ? `<h2>Wrote to you or commented, not in your contacts yet</h2><div class="scroll"><table><thead><tr><th>Who</th><th>What happened</th></tr></thead><tbody>${extra.slice(0, 30).map((x) => `<tr><td><b>${esc(x.name || x.handle || x.phone || x.email)}</b><div class="small">${esc(x.handle ? '@' + String(x.handle).replace(/^@/, '') : x.phone || x.email || '')}</div></td><td>${actPill(x)}${x.lastComment ? `<div class="small">${esc(x.lastComment.network)}: “${esc(x.lastComment.text || x.lastComment.post)}”</div>` : ''}</td></tr>`).join('')}</tbody></table></div>` : ''}`;
 }
 // ---- OUT-1: Outreach. Upload a CSV of businesses, Chief writes one email, the owner approves once, the agent sends row by row ----
 // Every row ends up Sent, Pending or Invalid. All text typed here is kept in OUT.w / OUT.edit, so a re-render never wipes it.
@@ -2737,6 +2762,15 @@ async function act(name, el) {
       await api('/api/clinic/message/draft', { text, leadId: f.leadId ? Number(f.leadId) : undefined, enquiryId: f.enquiryId ? Number(f.enquiryId) : undefined, patientId: f.patientId ? Number(f.patientId) : undefined });
       modal = null; flash('Message drafted. It is waiting in Approvals.');
     }
+    else if (name === 'crm-bulk') {
+      // ACT-16: tick people in the CRM, then send through Outreach: one approval, one number at a time, under the WhatsApp cap
+      const picked = [...root.querySelectorAll('[data-crm-pick]:checked')].map((i) => crmRows().find((r) => r.key === i.dataset.crmPick)).filter(Boolean);
+      if (!picked.length) throw new Error('Tick the people you want to message first.');
+      const q = (v) => '"' + String(v || '').replace(/"/g, '""') + '"';
+      const w = outWiz(); w.channel = 'whatsapp'; w.csv = 'Business,Phone\n' + picked.map((r) => q(r.name) + ',' + q(r.phone)).join('\n'); w.file = picked.length + ' people from your CRM';
+      w.preview = await api('/api/outreach/preview', { csv: w.csv, channel: 'whatsapp' }); w.name = 'CRM message ' + new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+      OUT.w = w; OUT.view = 'new'; go('outreach'); flash(picked.length + ' people ready. Write the message, then approve it once.'); return;
+    }
     else if (name === 'recall') { await api('/api/clinic/recall/draft', { patientId:Number(el.dataset.id) }); flash('Follow-up drafted. It is waiting in Approvals.'); }
     else if (name === 'review') { await api('/api/clinic/reviews/draft', { patientId:Number(el.dataset.id) }); flash('Review request drafted with a WhatsApp link.'); }
     else if (name === 'inbox-open') { inboxSel = el.dataset.key; render(); return; }
@@ -2874,6 +2908,7 @@ async function act(name, el) {
     err = e.message; flash(e.message); render();
   }
 }
+root.addEventListener('change', (e) => { const t = e.target; if (t && t.matches && t.matches('[data-crm-filter]')) { ACT.filter = t.value; render(); } });
 root.addEventListener('input', (e) => { const t = e.target; if (t && t.matches && t.matches('[data-crm-q]')) { crmQ = t.value; const pos = t.selectionStart; render(); const n = root.querySelector('[data-crm-q]'); if (n) { n.focus(); n.setSelectionRange(pos, pos); } } });
 // ---- onboarding (Chief chat): the form submits through act('onboard'); these two cover Back / Start over and the draft ----
 root.addEventListener('click', (e) => {

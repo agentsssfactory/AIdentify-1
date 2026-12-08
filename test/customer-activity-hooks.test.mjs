@@ -168,3 +168,29 @@ test('ACT-4: every approval decision is logged (a decision with no customer is k
     assert.equal(r.contacts.length, 0);
   } finally { await s.stop(); }
 });
+
+test('ACT-16: the CRM list gets one status per contact; people who only wrote are listed separately; the page wires it up', { timeout: 120000 }, async () => {
+  const s = await startServer(ENV);
+  try {
+    const A = await owner(s, 'act-crm@example.com');
+    await knownCustomer(s, A);                       // Kiran: on file as an enquiry
+    const rep = await reply(s, A);
+    await s.api('/api/clinic/decide', { id: rep.d.draft.approvalId, decision: 'approve' }, A);
+    await s.api('/api/channels/whatsapp-qr/mock', { action: 'inbound', from: '919555500000', name: 'Stranger', body: 'Do you do SEO in Pune?', id: 'x1' }, A); // not in the CRM
+    const crm = (await s.api('/api/clinic', undefined, A)).d;
+    const enq = crm.enquiries.find((e) => /9000011111$/.test(e.phone));
+    const v = (await s.api('/api/clinic/activity?view=crm', undefined, A)).d;
+    const row = v.rows.find((r) => r.ref === 'e' + enq.id);
+    assert.ok(row, 'the same refs as the CRM tab (p<id> / e<id>)');
+    assert.equal(row.state.state, 'sent'); assert.equal(row.counts.sent, 1); assert.equal(row.counts.replied, 1);
+    assert.match(row.recent[0].text, /WhatsApp message sent to Kiran/);
+    assert.equal(v.extra.length, 1, 'someone who wrote but is not in the CRM');
+    assert.equal(v.extra[0].name, 'Stranger'); assert.equal(v.extra[0].state.state, 'replied');
+    // the page: filter, status column, ticking people for Outreach, no wa.me
+    const app = (await import('node:fs')).readFileSync(new URL('../clinic.html', import.meta.url), 'utf8');
+    assert.match(app, /api\('\/api\/clinic\/activity\?view=crm'\)/);
+    assert.match(app, /<th>What happened<\/th>/);
+    assert.match(app, /data-crm-filter/); assert.match(app, /data-crm-pick/); assert.match(app, /name === 'crm-bulk'/);
+    assert.match(app, /Wrote to you or commented, not in your contacts yet/);
+  } finally { await s.stop(); }
+});
