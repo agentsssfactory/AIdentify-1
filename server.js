@@ -1,6 +1,7 @@
 // AaaS server: serves the site, the shared data API (Neon Postgres or a local file) and the AI proxy.
 // Needs Node 20+. `npm install` only matters when DATABASE_URL is set (it adds the Neon driver).
 import './lib/logbuf.js'; // keep recent log lines for Settings → Logs
+import './lib/crash-guard.js'; // WAQR-1: a failed background promise (e.g. inside the WhatsApp library) is logged, it does not stop the server
 import { obsScope, obs, obsDone } from './lib/obs.js';
 import { mockOn } from './lib/llm.js';
 import { clearPlaceholders } from './lib/placeholders.js';
