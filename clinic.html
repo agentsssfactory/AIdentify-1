@@ -335,6 +335,18 @@ table { min-width:520px; }
 .tabbar button { background:transparent; border:0; border-bottom:2px solid transparent; padding:10px 14px; color:var(--muted); font-weight:600; cursor:pointer; min-height:44px; }
 .tabbar button.on { color:var(--blue); border-bottom-color:var(--blue); }
 .tabbar button:hover { color:var(--ink); }
+/* Inbox (CRM tab): list on the left, the open conversation on the right; one column on a phone */
+.ix { display:grid; grid-template-columns:minmax(240px,340px) 1fr; gap:16px; align-items:start; }
+@media (max-width:820px) { .ix { grid-template-columns:1fr; } }
+.ix-list { display:flex; flex-direction:column; gap:6px; }
+.ix-row { display:block; width:100%; text-align:left; background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px 12px; color:var(--ink); cursor:pointer; min-height:44px; }
+.ix-row:hover { border-color:var(--blue); }
+.ix-row[aria-current="true"] { border-color:var(--blue); box-shadow:0 0 0 1px var(--blue) inset; }
+.ix-msgs { display:flex; flex-direction:column; gap:8px; margin:10px 0; }
+.ix-msg { border:1px solid var(--line); border-radius:10px; padding:8px 12px; max-width:92%; background:var(--card); }
+.ix-msg.out { align-self:flex-end; border-color:var(--blue); }
+.ix-sla { margin-top:18px; display:flex; flex-wrap:wrap; align-items:center; gap:10px; font-size:13.5px; color:var(--muted); }
+.ix-sla label { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
 .primary-row { display:flex; flex-wrap:wrap; gap:10px; margin:4px 0 14px; }
 .btn.big { padding:11px 18px; font-weight:650; min-height:44px; }
 .filters { display:flex; gap:6px; margin-bottom:10px; flex-wrap:wrap; }
@@ -838,7 +850,7 @@ function setupView() {
 // ---------- Owner app: one layout for every industry ----------
 // The sidebar, tabs and buttons are the same everywhere. Only words (state.labels), suggestions and sample rows
 // come from the industry pack, so a dental clinic and a marketing agency see the same product in their own terms.
-let tabs = { front: 'enquiries', settings: 'business' };
+let tabs = { front: 'enquiries', settings: 'business', crm: 'contacts' };
 let modal = null; // { kind: 'enquiry' | 'appointment' | 'invoice', ...prefill }
 let enqFilter = 'open';
 const NAV = [['dash', 'Dashboard'], ['front', 'Front Desk'], ['crm', 'CRM'], ['outreach', 'Outreach'], ['social', 'Social Media'], ['billing', 'Billing & Invoicing'], ['approvals', 'Approvals'], ['skills', 'Skills'], ['settings', 'Settings']];
@@ -875,7 +887,7 @@ function side() {
   return `<aside class="side">
     <div class="brand"><img class="brand-logo" src="/brand/aidentify-logo.svg" alt="" width="36" height="36"><div><b class="brand-name"><span class="brand-ai">AI</span><span class="brand-rest">dentify</span></b><span>${esc(state.biz || '')}</span></div></div>
     <nav class="nav" aria-label="Main">
-      ${NAV.map(([id, label]) => `${NAV_GROUP[id] ? `<div class="nav-cap" aria-hidden="true">${NAV_GROUP[id]}</div>` : ''}<button type="button" data-act="go" data-screen="${id}" data-tour="${id}" ${screen === id ? 'aria-current="page"' : ''}><svg class="ni" viewBox="0 0 24 24" aria-hidden="true">${NAV_ICON[id] || ''}</svg><span class="nl">${esc(label)}</span>${id === 'approvals' && pending ? `<span class="badge">${pending}</span>` : ''}</button>`).join('')}
+      ${NAV.map(([id, label]) => `${NAV_GROUP[id] ? `<div class="nav-cap" aria-hidden="true">${NAV_GROUP[id]}</div>` : ''}<button type="button" data-act="go" data-screen="${id}" data-tour="${id}" ${screen === id ? 'aria-current="page"' : ''}><svg class="ni" viewBox="0 0 24 24" aria-hidden="true">${NAV_ICON[id] || ''}</svg><span class="nl">${esc(label)}</span>${id === 'approvals' && pending ? `<span class="badge">${pending}</span>` : ''}${id === 'crm' && ixWaiting() ? `<span class="badge" title="Customer conversations waiting on you">${ixWaiting()}</span>` : ''}</button>`).join('')}
     </nav>
     <div class="grow"></div>
     ${state.industryLocked
@@ -1625,7 +1637,58 @@ function crmRows() {
   const leads = (state.enquiries || []).filter((e) => !have.has(String(e.phone).slice(-10))).map((e) => ({ key: 'e' + e.id, id: e.id, name: e.name, phone: e.phone, email: e.email || '', type: 'Lead', source: e.channel || '', last: e.at || '', demo: e.demo, status: e.status, message: e.message }));
   return [...people, ...leads];
 }
+// ---- INBOX-7: Inbox tab inside CRM. Customer conversations from comments, mentions and WhatsApp in one list.
+// Same layout for every industry: only the words (customer / lead / appointment) come from the pack labels.
+let inboxFilter = 'us', inboxIntent = '', inboxSel = '';
+const IX_INTENT = { price: 'Asked the price', booking: 'Wants to book', info: 'Asked for details', complaint: 'Complaint', spam: 'Looks like spam', thanks: 'Thanked us', optout: 'Asked us to stop' };
+const IX_STATE = { waiting_on_us: ['Waiting on you', 'pending'], waiting_on_customer: ['Waiting on them', 'booked'], closed: ['Closed', ''] };
+const IX_DO = { draft: 'Reply drafted', nudge: 'Follow-up drafted', approve: 'Approved', decline: 'Declined', send: 'Sent', send_failed: 'Send failed', not_sent: 'Approved, not sent', skip: 'Skipped', close: 'Closed', reopen: 'Reopened', handoff: 'Handed to you', no_draft: 'No draft made', decision: 'Decision' };
+const IX_WHO = { owner: 'You', agent: 'Assistant', auto: 'Automatic rule' };
+const ixData = () => state.inbox || { threads: [], summary: {}, audit: [] };
+const ixWaiting = () => Number((ixData().summary || {}).waitingOnUs) || 0;
+const ixAge = (ms) => { const m = Math.max(0, Math.round(ms / 60000)); return m < 60 ? m + ' min' : m < 2880 ? Math.round(m / 60) + ' h' : Math.round(m / 1440) + ' days'; };
+const ixIn = (f, t) => f === 'all' || (f === 'us' && t.state === 'waiting_on_us') || (f === 'customer' && t.state === 'waiting_on_customer') || (f === 'closed' && t.state === 'closed');
+function inboxThread(t) {
+  const who = Lb().whoSingular || 'customer', a = t.answer, wd = t.waDraft, pd = t.pendingDraft;
+  const msgs = (t.messages || []).map((m) => `<div class="ix-msg ${m.dir === 'out' ? 'out' : 'in'}"><div class="small">${m.dir === 'out' ? (m.auto ? 'You (automatic reply)' : 'You') : esc(t.name)} · ${esc(when(m.at))}</div><div style="white-space:pre-line">${esc(m.text)}</div></div>`).join('');
+  const lead = t.leadId ? `<p class="small">Lead: ${esc(t.category || 'new')} · score ${esc(t.score)}${hasFlow() ? ` · <button class="btn-ghost" type="button" data-act="lead-open" data-id="${esc(t.leadId)}">Open lead</button>` : ''}</p>` : (t.triageId ? '' : `<p class="small">Not a lead yet. A price, booking or details question makes one.</p>`);
+  const ans = a ? `<div class="callout"><b>${a.handoff ? 'Nothing approved to quote' : a.grounded ? 'Answer from your approved information' : 'Needs a question back'}</b><p class="small">${a.handoff ? 'Add your prices to the catalogue, or reply yourself.' : a.polished ? 'Built from your catalogue, saved answers and profile; AI smoothed the wording and it was checked against those facts.' : 'Built from your catalogue, saved answers and profile.'}</p><p style="white-space:pre-line">${esc(a.text)}</p></div>` : '';
+  let act = '';
+  if (t.triageId) act = `<div class="notice">A new WhatsApp number. Accept it to add ${esc(aAn(who))} lead, or decline to ignore it.</div><div class="row-actions" style="margin-top:8px"><button class="btn" type="button" data-act="wa-triage" data-id="${esc(t.triageId)}" data-decision="accept">Accept (add as lead)</button><button class="btn-ghost" type="button" data-act="wa-triage" data-id="${esc(t.triageId)}" data-decision="decline">Decline (never ask again)</button></div>`;
+  else {
+    if (wd) act += `<form class="form" data-act="edit-draft"><input type="hidden" name="id" value="${esc(wd.draftId)}"><label class="wide">WhatsApp reply waiting for your approval (save changes before approving)<textarea name="body" rows="3" maxlength="1000">${esc(wd.text)}</textarea></label><div class="row-actions"><button class="btn-ghost" type="submit">Save changes</button><button class="btn" type="button" data-act="decide" data-id="${esc(wd.approvalId)}" data-decision="approve">Approve and send on WhatsApp</button><button class="btn-ghost" type="button" data-act="decide" data-id="${esc(wd.approvalId)}" data-decision="reject">Decline</button></div></form>`;
+    else if (t.phone) act += `<form class="form" data-act="inbox-draft"><input type="hidden" name="key" value="${esc(t.key)}"><label class="wide">Private WhatsApp reply (queued for your approval, nothing is sent now)<textarea name="text" rows="3" maxlength="1000" required>${esc(a ? a.text : '')}</textarea></label><button class="btn" type="submit">Queue for approval</button></form>`;
+    else if (t.source === 'comment') act += `<p class="small">No phone number yet. Reply in public and ask for it; it is saved here when they share it.</p>`;
+    if (t.source === 'comment' && pd) act += `<label class="wide">Public reply<textarea data-engage-text="${esc(pd.itemId)}" maxlength="1000" rows="2">${esc(pd.text)}</textarea></label>${pd.status === 'failed' ? '<p class="small bad">The last attempt was not sent.</p>' : ''}<div class="row-actions"><button class="btn" type="button" data-act="engage-send" data-id="${esc(pd.itemId)}" ${pd.status === 'sending' ? 'disabled' : ''}>${pd.status === 'failed' ? 'Try again' : 'Send public reply'}</button><button class="btn-ghost" type="button" data-act="engage-skip" data-id="${esc(pd.itemId)}">Skip</button></div>`;
+    act += `<div class="row-actions" style="margin-top:10px"><button class="btn-ghost" type="button" data-act="inbox-close" data-key="${esc(t.key)}" data-closed="${t.closed ? 0 : 1}">${t.closed ? 'Reopen' : 'Close conversation'}</button></div>`;
+  }
+  const log = (ixData().audit || []).filter((x) => x.thread === t.key).slice(0, 6).map((x) => `<li class="small">${esc(when(x.at))} · ${esc(IX_WHO[x.who] || x.who)}: ${esc(IX_DO[x.action] || x.action)}${x.note ? ' (' + esc(x.note) + ')' : ''}</li>`).join('');
+  return `<section aria-label="Conversation with ${esc(t.name)}"><div class="row-head"><h2 style="margin:0">${esc(t.name)}</h2> <span class="pill">${esc(t.network)}</span> ${t.intent && IX_INTENT[t.intent] ? `<span class="pill">${esc(IX_INTENT[t.intent])}</span>` : ''} ${t.overdue ? '<span class="pill overdue">Overdue</span>' : ''}</div>
+    <p class="small">${esc(t.handle || '')}${t.nudges ? ` · follow-ups queued after silence: ${esc(t.nudges)} of 3` : ''}</p>${lead}
+    <div class="ix-msgs">${msgs || '<p class="small">No messages on file.</p>'}</div>${ans}${act}${log ? `<h3 style="margin-top:16px">Recent activity</h3><ul>${log}</ul>` : ''}</section>`;
+}
+function inboxPage() {
+  const ix = ixData(), S = ix.summary || {}, all = ix.threads || [];
+  const filt = [['us', 'Waiting on you', S.waitingOnUs], ['customer', 'Waiting on them', S.waitingOnCustomer], ['closed', 'Closed', S.closed], ['all', 'All', S.total]];
+  const list = all.filter((t) => ixIn(inboxFilter, t) && (!inboxIntent || t.intent === inboxIntent));
+  const sel = list.find((t) => t.key === inboxSel) || list[0];
+  const sla = Number(S.slaMinutes) || 60, slaOpts = [...new Set([15, 30, 60, 120, 240, 480, 1440, sla])].sort((x, y) => x - y);
+  const bar = `<div class="tabbar" role="tablist" aria-label="Conversation filter">${filt.map(([id, label, n]) => `<button type="button" role="tab" aria-selected="${inboxFilter === id}" class="${inboxFilter === id ? 'on' : ''}" data-act="inbox-filter" data-f="${id}">${esc(label)}${n ? ` <span class="badge">${esc(n)}</span>` : ''}</button>`).join('')}</div>`;
+  const intents = Object.keys(IX_INTENT).filter((k) => all.some((t) => t.intent === k));
+  const rows = list.map((t) => { const st = IX_STATE[t.state] || ['', ''];
+    return `<button type="button" class="ix-row" data-act="inbox-open" data-key="${esc(t.key)}" aria-current="${sel && sel.key === t.key}"><div class="row-head"><b>${esc(t.name)}</b> <span class="pill">${esc(t.network)}</span></div><div class="small">${esc(t.lastText || '')}</div><div class="small"><span class="pill ${st[1]}">${esc(st[0])}</span>${t.overdue ? ' <span class="pill overdue">Overdue</span>' : ''}${t.intent && IX_INTENT[t.intent] ? ' · ' + esc(IX_INTENT[t.intent]) : ''}${t.state === 'waiting_on_us' && t.waitingMs ? ' · ' + esc(ixAge(t.waitingMs)) : ''}</div></button>`; }).join('');
+  const none = all.length ? `<p class="small">Nothing here. ${inboxFilter === 'us' ? 'Every conversation has been answered.' : 'Try another filter.'}</p>` : `<div class="callout"><b>No customer conversations yet</b><p class="small">${state.waqrLinked ? 'New WhatsApp messages and comments on your posts appear here.' : 'Connect WhatsApp (free, scan a QR code) and your social accounts, and messages and comments appear here.'}</p>${state.waqrLinked ? '' : '<button class="btn-ghost" type="button" data-act="go" data-screen="settings" data-tab="integrations">Connect accounts</button>'}</div>`;
+  return `<p class="small">Comments, mentions and WhatsApp messages from your ${esc(plural(Lb().whoSingular || 'customer'))}, with what each one wants. Replies wait for your approval. Nothing is sent without it.</p>${bar}
+    ${intents.length ? `<label class="small">Show <select data-change="inbox-intent" aria-label="Filter by what they want"><option value="">Everything</option>${intents.map((k) => `<option value="${k}" ${inboxIntent === k ? 'selected' : ''}>${esc(IX_INTENT[k])}</option>`).join('')}</select></label>` : ''}
+    <div class="ix"><div class="ix-list" role="list" aria-label="Conversations">${rows || none}</div><div>${sel ? inboxThread(sel) : ''}</div></div>
+    <form class="ix-sla" data-act="inbox-sla"><label>Mark a conversation overdue when it has waited on you more than <select name="slaMinutes">${slaOpts.map((m) => `<option value="${m}" ${m === sla ? 'selected' : ''}>${m < 60 ? m + ' minutes' : m === 60 ? '1 hour' : m % 60 === 0 ? m / 60 + ' hours' : m + ' minutes'}</option>`).join('')}</select></label> <button class="btn-ghost" type="submit">Save</button></form>`;
+}
 function crm() {
+  const bar = tabBar('crm', [['contacts', 'Contacts'], ['inbox', 'Inbox', ixWaiting() || '']]);
+  if (tabs.crm === 'inbox') return `<h1>CRM</h1>${bar}${inboxPage()}`;
+  return crmContacts(bar);
+}
+function crmContacts(bar) {
   const q = crmQ.trim().toLowerCase();
   const all = crmRows(), rows = all.filter((r) => !q || (r.name + ' ' + r.phone + ' ' + r.email + ' ' + r.type).toLowerCase().includes(q));
   const hist = (r) => {
@@ -1637,7 +1700,7 @@ function crm() {
       ${inv.slice(0, 5).map((i) => `<p class="small">${esc(i.number)} · ${inr(i.total)} · ${esc(i.state)}</p>`).join('')}
       <div class="row-actions"><button class="btn" type="button" data-act="modal" data-kind="appointment" data-patient="${r.id}">${esc(bookAct())}</button><button class="btn-ghost" type="button" data-act="recall" data-id="${r.id}">Draft follow-up</button><button class="btn-ghost" type="button" data-act="review" data-id="${r.id}">Ask for review</button></div>`;
   };
-  return `<h1>CRM</h1><p class="sub">Every ${esc(Lb().whoSingular || 'customer')} and lead of ${esc(state.biz || 'your business')} in one place: contact details, ${esc(visitWord())}s, invoices and what they owe. Front Desk, Billing and WhatsApp all write here.</p>
+  return `<h1>CRM</h1><p class="sub">Every ${esc(Lb().whoSingular || 'customer')} and lead of ${esc(state.biz || 'your business')} in one place: contact details, ${esc(visitWord())}s, invoices and what they owe. Front Desk, Billing and WhatsApp all write here.</p>${bar}
     <div class="primary-row"><button class="btn big" type="button" data-act="modal" data-kind="enquiry">+ New enquiry</button><button class="btn big" type="button" data-act="modal" data-kind="appointment" data-new="1">+ New ${esc(Lb().whoSingular || 'customer')}</button></div>
     <label class="crm-search">Search<input data-crm-q value="${esc(crmQ)}" placeholder="Name, phone or email" autocomplete="off"></label>
     <p class="small">${rows.length} of ${all.length} contacts</p>
@@ -2675,6 +2738,17 @@ async function act(name, el) {
     }
     else if (name === 'recall') { await api('/api/clinic/recall/draft', { patientId:Number(el.dataset.id) }); flash('Follow-up drafted. It is waiting in Approvals.'); }
     else if (name === 'review') { await api('/api/clinic/reviews/draft', { patientId:Number(el.dataset.id) }); flash('Review request drafted with a WhatsApp link.'); }
+    else if (name === 'inbox-open') { inboxSel = el.dataset.key; render(); return; }
+    else if (name === 'inbox-filter') { inboxFilter = el.dataset.f; inboxSel = ''; render(); return; }
+    else if (name === 'inbox-intent') { inboxIntent = el.value; inboxSel = ''; render(); return; }
+    else if (name === 'inbox-close') { const closing = el.dataset.closed === '1'; await api('/api/clinic/inbox/close', { key: el.dataset.key, closed: closing }); flash(closing ? 'Conversation closed. It reopens if they write again.' : 'Conversation reopened.'); }
+    else if (name === 'inbox-draft') {
+      const f = Object.fromEntries(new FormData(el).entries()), text = R.clean(f.text);
+      if (text.length < 2) throw new Error('Write the reply first.');
+      await api('/api/clinic/inbox/draft', { key: f.key, text });
+      flash('Reply queued. It waits for your approval. Nothing was sent.');
+    }
+    else if (name === 'inbox-sla') { await api('/api/clinic/inbox/settings', { slaMinutes: Number(new FormData(el).get('slaMinutes')) }); flash('Saved.'); }
     else if (name === 'wa-opt') { await api('/api/clinic/whatsapp/opt', { patientId:Number(el.dataset.id), status:el.dataset.status }); flash(el.dataset.status==='out'?'Opt-out recorded. WhatsApp will not be sent.':'Opt-in recorded. Nothing was sent.'); }
     else if (name === 'fest-month') { const step = Number(el.dataset.step); festMonth = step ? shiftMonth(festMonth, step) : todayIST().slice(0, 7); render(); return; }
     else if (name === 'fest-draft') {
