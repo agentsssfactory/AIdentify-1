@@ -183,16 +183,17 @@ This is separate from the server-wide Socket Mode bot in `docs/slack.md`.
 
 The host must see the raw request body. The Node server does. If a host parses the JSON first and rebuilds it, the signature will not match and the event is refused.
 
-### WhatsApp QR (beta, owner only)
+### WhatsApp QR (beta)
 
-This is not the Meta Cloud API. It uses a QR scan (Baileys) and is **off** unless `WHATSAPP_QR=on`.
+This is not the Meta Cloud API. It uses a QR scan (Baileys). It is **on** by default on a server that stays running; `WHATSAPP_QR=off` turns it off.
 
 - The Inbox page shows a warning: the connection is unofficial, and WhatsApp can restrict or ban the number.
-- Only the number that scanned the QR can talk to the Chief. After it links, message your own number (Message yourself). That is the only chat that is answered.
-- Messages from anyone else, groups, and broadcasts are ignored. Nothing is stored as a customer lead, and nothing is sent back.
-- There is no way to message a customer or send a broadcast through this channel. The send API refuses it.
+- The number that scanned the QR can talk to Chief: message your own number (Message yourself).
+- A customer's 1:1 message goes to the Front Desk inbox: a known person to their thread and their CRM record, an unknown number to an Accept / Decline card. Groups and broadcasts are ignored.
+- **Customers are messaged only after the owner approves that exact message**, one person at a time, from the owner's own number, at most 20 an hour and 100 a day (`WAQR_LIMITS`). Opted-out people are skipped. Delivery order on approval: this QR link, then the paid API (if configured), then the owner's email. The `wa.me` link is only a backup shown when the app could not send. Outreach campaigns send in bulk through the same link after one approval.
+- Everything sent, not sent (and why), received (replies, STOP) and every social comment is written to the customer record (`lib/customer-activity.js`): the CRM shows it per person and Chief reads it (`customer_activity`, `recent_activity`, `outreach_rows`).
 - It needs a process that stays running. On Vercel (or any other serverless host) it does not open a socket. The page and the API say so, and the rest of the app keeps working.
-- The session is encrypted in this account’s channel credentials. It is not written to the log.
+- The session is encrypted in this account's channel credentials. It is not written to the log.
 
 `CHANNELS_MOCK=on` together with `AI_MOCK=on` lets tests link a number and post an inbound message without a real WhatsApp connection. That route does not exist unless both switches are on, and it still requires `WHATSAPP_QR=on`.
 

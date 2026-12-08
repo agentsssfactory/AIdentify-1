@@ -813,3 +813,28 @@ GoDaddy / Hostinger / company mailbox could not send.
 Verified: `node --test test/credits.test.mjs test/env-example.test.mjs`: 26 pass, 0 fail. The 3 new `complimentary` tests **fail on the old `lib/credits.js` (0 of 3)** and pass after.
 
 **UNVERIFIED** (a human must run): set `COMPLIMENTARY_EMAILS=agentsssfactory@gmail.com` in each deployed environment, restart, register that account yourself straight away (signup does not verify email ownership, so an unregistered listed address could be claimed by a stranger), then confirm "Plan & credits" shows Agency. Paid features that need live credentials (Vercel token for publishing, Meta/Google/LinkedIn, WhatsApp) still need those credentials.
+
+## WA / ACT: messages send from the app; one customer record for the CRM and Chief
+
+Before: approving a draft in CRM / Front Desk could end with "Approved." and nothing sent (QR not linked, a restart, no consent), while every draft showed a `wa.me` "Send it yourself" link that opens the owner's own WhatsApp. Batch approval left clinic drafts pending. Outreach rows, replies, STOPs and social comments left no trace on the customer, and Chief had no way to look a customer up.
+
+| ID | What changed | Status | Proof |
+|---|---|---|---|
+| WA-1 | The `wa.me` / email link shows only after the app could not send (`delivery.status === 'manual'`), labelled as a backup | FIXED | `test/wa-direct-send.test.mjs` |
+| WA-2 | Approve flashes the real result (sent, or why not) instead of "Approved."; failures stay on screen longer | FIXED | same |
+| WA-3 | Billing "Send on WhatsApp" queues an approval instead of opening `wa.me`; the stale "AaaS does not send this" lines are gone from the text customers read | FIXED | same, `test/clinic.test.mjs` |
+| WA-4 | `/api/agents/approvals/batch` runs `clinicAfterDecision`, so batch approval really delivers. **Test fails on the old code** | FIXED | `WA-4` test |
+| WA-5 | The message box says whether WhatsApp is connected | FIXED | same |
+| ACT-1..3 | `lib/customer-activity.js`: one record keyed by phone (last 10 digits), email or `network:handle`, never by name. A capped event log plus a per-contact rollup that is never truncated. Own lock, never throws | FIXED | `test/customer-activity.test.mjs` |
+| ACT-4..9 | Hooks: approved/rejected drafts (with the reason when not sent), Outreach rows (sent / skipped / failed / bounced), inbound WhatsApp and channels, STOP, social comments and our replies, owner opt-out toggles, every approval decision | FIXED | `test/customer-activity-hooks.test.mjs` |
+| ACT-6 | A STOP from a number we do not know now opts them out (before, Outreach messaged them again) | FIXED | same |
+| ACT-13,16 | `GET /api/clinic/activity`; the CRM shows "What happened" per person, a timeline, filters, and a list of people who only wrote or commented; "Message ticked people" starts an Outreach campaign | FIXED | same + a headless Edge render of the page |
+| ACT-14,15 | Chief tools `customer_activity`, `recent_activity`, `outreach_rows` (read-only, Chief only) and a one-line briefing in its prompt | FIXED | `test/customer-activity-chief.test.mjs` |
+
+**Not changed on purpose:** the QR caps (20 an hour, 100 a day), approval before every send, 1:1 only. A one-click "Send now" (approval and send in one press) is a policy decision for the team and is not built.
+
+**UNVERIFIED (a human must run):**
+- Link WhatsApp on a persistent server (Settings › Integrations), approve one real message, and confirm the customer received it, the CRM shows "Messaged", and Chief answers "did we message <name>?". Tests use the QR mock.
+- Run `GET /api/channels/whatsapp-qr` on the live server (`linked: true`, `available: true`). On Vercel or any serverless host the QR link cannot run at all.
+- A real Instagram or Facebook comment appears on the matching contact (the comment reader goes through the model, so only its output was tested).
+- Email replies reach the record only when email sync runs (`POST /api/channels/email/sync`); there is no scheduled poller.
